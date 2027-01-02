@@ -1,0 +1,10 @@
+9,10c9,10
+<   BindToStorage(IStream) -> 00000000 ptr=00000000
+<   CHECK BindToStorage(IStream) -> S_OK & NULL          PASS
+---
+>   BindToStorage(IStream) -> 800401ED ptr=00000000
+>   CHECK BindToStorage(IStream) -> S_OK & NULL          FAIL
+45c45
+< SUMMARY pass=22 fail=0
+---
+> SUMMARY pass=21 fail=1

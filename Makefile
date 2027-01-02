@@ -6878,7 +6878,7 @@ $(DOS)/STORAGE.DLL: $(STGOBJS) $(B)/gdi/i4.o ole/storage/storage.lnk tools/nemar
 	python3 tools/nemark.py $@ 3.10
 
 # OLE2.DLL: w16's OLE 2 library, as far as it is (ole/ole2/); large model, 286
-O2OBJS    := $(addprefix $(B)/ole2/, entry.o main.o mem.o help.o)
+O2OBJS    := $(addprefix $(B)/ole2/, entry.o main.o mem.o help.o moniker.o rot.o bind.o)
 ole2: $(DOS)/OLE2.DLL
 dos: $(DOS)/OLE2.DLL
 .PHONY: ole2

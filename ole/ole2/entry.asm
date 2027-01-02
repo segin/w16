@@ -16,6 +16,7 @@ segment _NULL
         times 16 db 0                   ; the instance data KERNEL keeps here
 
 extern LOCALINIT
+extern DOS3CALL
 extern _o2_init                         ; int __cdecl far o2_init(WORD hinst)
 
 segment ENTRY_TEXT public align=16 class=CODE use16
@@ -48,6 +49,59 @@ o2_libentry:
         pop di
         pop si
         pop ds
+        retf
+
+; @brief WORD dos_dir(WORD drive, void far *buf): a drive's current directory
+; (AH=47h).
+; @param drive the drive, 1 for A:
+; @param buf receives the path without drive and first backslash, 64 bytes
+; @return 0 or DOS's error
+global _dos_dir
+_dos_dir:
+        push bp
+        mov bp, sp
+        push ds
+        push si
+        mov dl, [bp+6]
+        lds si, [bp+8]
+        mov ah, 47h
+        call far DOS3CALL
+        jc .e
+        xor ax, ax
+.e:     pop si
+        pop ds
+        pop bp
+        retf
+
+; @brief WORD dos_drive(void): the current drive (AH=19h).
+; @return the drive, 0 for A:
+global _dos_drive
+_dos_drive:
+        mov ah, 19h
+        call far DOS3CALL
+        xor ah, ah
+        retf
+
+; @brief WORD dos_filetime(WORD h, WORD far *date, WORD far *time): when an open
+; file was changed last (AX=5700h).
+; @param h the file
+; @param date receives the date
+; @param time receives the time
+; @return 0 or DOS's error
+global _dos_filetime
+_dos_filetime:
+        push bp
+        mov bp, sp
+        mov ax, 5700h
+        mov bx, [bp+6]
+        call far DOS3CALL
+        jc .e
+        les bx, [bp+8]
+        mov [es:bx], dx
+        les bx, [bp+12]
+        mov [es:bx], cx
+        xor ax, ax
+.e:     pop bp
         retf
 
 ; the interfaces' identifiers, {xxxxxxxx-0000-0000-C000-000000000046}

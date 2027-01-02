@@ -1,0 +1,20 @@
+17,22c17,22
+< FC:\REAL.DOC of '': object 800401ea 0 storage 800300ff 0 stream 0 0 running 1 time 800401e5 0 reduce 401e2 FC:\REAL.DOC name 0 'C:\REAL.DOC' without context 80000003 parse 77 800401ea -
+< FC:\FLAT.ZZZ of '': object 800401e6 0 storage 800300ff 0 stream 0 0 running 1 time 0 1 reduce 401e2 FC:\FLAT.ZZZ name 0 'C:\FLAT.ZZZ' without context 80000003 parse 77 800401e6 -
+< FC:\NONE.ZZZ of '': object 800401ea 0 storage 800300ff 0 stream 0 0 running 1 time 800401e5 0 reduce 401e2 FC:\NONE.ZZZ name 0 'C:\NONE.ZZZ' without context 80000003 parse 77 800401ea -
+< FNONE.ZZZ of '': object 800401ea 0 storage 800300ff 0 stream 0 0 running 1 time 800401e5 0 reduce 401e2 FNONE.ZZZ name 0 'NONE.ZZZ' without context 80000003 parse 77 800401ea -
+< F..\REAL.DOC of 'FC:\X': object 800401ea 0 storage 800300ff 0 stream 0 0 running 1 time 800401e5 0 reduce 401e2 F..\REAL.DOC name 0 '..\REAL.DOC' without context 80000003 parse 77 800401e4 -
+< F of '': object 80000003 0 storage 800300ff 0 stream 0 0 running 1 time 800401e5 0 reduce 401e2 F name 0 '' without context 80000003 parse 77 80000003 -
+---
+> FC:\REAL.DOC of '': object 800401ea 0 storage 800300ff 0 stream 800401ed 0 running 1 time 800401e5 0 reduce 401e2 FC:\REAL.DOC name 0 'C:\REAL.DOC' without context 80000003 parse 77 800401ea -
+> FC:\FLAT.ZZZ of '': object 800401e6 0 storage 800300ff 0 stream 800401ed 0 running 1 time 0 1 reduce 401e2 FC:\FLAT.ZZZ name 0 'C:\FLAT.ZZZ' without context 80000003 parse 77 800401e6 -
+> FC:\NONE.ZZZ of '': object 800401ea 0 storage 800300ff 0 stream 800401ed 0 running 1 time 800401e5 0 reduce 401e2 FC:\NONE.ZZZ name 0 'C:\NONE.ZZZ' without context 80000003 parse 77 800401ea -
+> FNONE.ZZZ of '': object 800401ea 0 storage 800300ff 0 stream 800401ed 0 running 1 time 800401e5 0 reduce 401e2 FNONE.ZZZ name 0 'NONE.ZZZ' without context 80000003 parse 77 800401ea -
+> F..\REAL.DOC of 'FC:\X': object 800401ea 0 storage 800300ff 0 stream 800401ed 0 running 1 time 800401e5 0 reduce 401e2 F..\REAL.DOC name 0 '..\REAL.DOC' without context 80000003 parse 77 800401e4 -
+> F of '': object 80000003 0 storage 800300ff 0 stream 800401ed 0 running 1 time 800401e5 0 reduce 401e2 F name 0 '' without context 80000003 parse 77 80000003 -
+26,27c26,27
+< A1 of '': object 80000001 1 storage 80000001 1 stream 80000001 1 running 1 time 80000001 0 reduce 401e2 A1 name 0 '..\' without context 80000003 parse 77 80000001 -
+< A1 of 'FC:\X': object 80000001 1 storage 80000001 1 stream 80000001 1 running 1 time 80000001 0 reduce 401e2 A1 name 0 '..\' without context 80000003 parse 77 80000001 -
+---
+> A1 of '': object 80000001 0 storage 80000001 0 stream 80000001 0 running 1 time 80000001 0 reduce 401e2 A1 name 0 '..\' without context 80000003 parse 77 80000001 -
+> A1 of 'FC:\X': object 80000001 0 storage 80000001 0 stream 80000001 0 running 1 time 80000001 0 reduce 401e2 A1 name 0 '..\' without context 80000003 parse 77 80000001 -

@@ -111,6 +111,10 @@ HRES API OLEINITIALIZE(MALLOC_ FAR *m)
         COUNINITIALIZE();
         return E_MEMORY;
     }
+    if (!rot_enter()) {
+        COUNINITIALIZE();
+        return E_MEMORY;
+    }
     e.oleinits = 1;
     SETETASK(t, &e);
     return OK;
@@ -128,8 +132,10 @@ void API OLEUNINITIALIZE(void)
         return;
     e.oleinits--;
     SETETASK(t, &e);
-    if (!e.oleinits)
+    if (!e.oleinits) {
+        rot_leave();
         COUNINITIALIZE();
+    }
 }
 
 /**
@@ -187,10 +193,10 @@ static DWORD METHOD f_release(FACTORY FAR *f)
 }
 
 /**
- * @brief IClassFactory's CreateInstance: makes one of the library's own
- * objects. The first number of the class's identifier says which; the rest is
- * the same in all. So far there are only those that read the packets of streams
- * and ILockBytes on memory.
+ * @brief IClassFactory's CreateInstance: makes one of the library's own objects.
+ * The first number of the class's identifier says which; the rest is the same in
+ * all. There are those that read the packets of streams and ILockBytes on
+ * memory, and empty monikers.
  * @param f the class object
  * @param outer the object it is to be a part of, or 0
  * @param iid the interface wanted
@@ -208,7 +214,9 @@ static HRES METHOD f_create(FACTORY FAR *f, UNK FAR *outer, RGUID iid, void FAR 
     c.d1 = 0;
     if (same_guid(&c, &iid_unknown) && (n == 0x301 || n == 0x302))
         return outer ? E_NOIFACE : reader_new(n == 0x302, iid, pp);
-    /* monikers, links, the default handler: parts that are to come */
+    if (same_guid(&c, &iid_unknown) && (n == 0x303 || n == 0x304 || n == 0x305 || n == 0x309))
+        return outer ? E_NOIFACE : mk_create(n, iid, pp);
+    /* links, the default handler: parts that are to come */
     return E_NOTIMPL;
 }
 /**

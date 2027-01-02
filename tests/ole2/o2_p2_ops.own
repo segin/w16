@@ -1,0 +1,906 @@
+71,72c71,72
+< P|Ix: hash 0 0 sys 0 1 inv 0 A2 max 80000001 20 save 80000001 20:020000000603000000000000c000000000000046 ole 80000001 back 800401fd -
+< Ix|P: hash 0 0 sys 0 1 inv 0 A2 max 80000001 48 save 80000001 48:020000000403000000000000c0000000000000460200000021000200000078000603000000000000c000000000000046 ole 80000001 back 800401fd -
+---
+> P|Ix: hash 0 0 sys 0 1 inv 0 A2 max 80000001 0 save 80000001 20:020000000603000000000000c000000000000046 ole 80000001 back 80000001 -
+> Ix|P: hash 0 0 sys 0 1 inv 0 A2 max 80000001 0 save 80000001 48:020000000403000000000000c0000000000000460200000021000200000078000603000000000000c000000000000046 ole 80000001 back 80000001 -
+79c79
+< FC:\A\B\C.X + FC:\A\B\C.X: with 0 FC:\A\B\C.X\C:\A\B\C.X, only 0 FC:\A\B\C.X\C:\A\B\C.X, gen 0 FC:\A\B\C.X\C:\A\B\C.X
+---
+> FC:\A\B\C.X + FC:\A\B\C.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+81c81
+< FC:\A\B\C.X + FC:\A\D.X: with 0 FC:\A\B\C.X\C:\A\D.X, only 0 FC:\A\B\C.X\C:\A\D.X, gen 0 FC:\A\B\C.X\C:\A\D.X
+---
+> FC:\A\B\C.X + FC:\A\D.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+83c83
+< FC:\A\B\C.X + FC:\A: with 0 FC:\A\B\C.X\C:\A, only 0 FC:\A\B\C.X\C:\A, gen 0 FC:\A\B\C.X\C:\A
+---
+> FC:\A\B\C.X + FC:\A: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+85c85
+< FC:\A\B\C.X + Fc:\a\b\e: with 0 FC:\A\B\C.X\c:\a\b\e, only 0 FC:\A\B\C.X\c:\a\b\e, gen 0 FC:\A\B\C.X\c:\a\b\e
+---
+> FC:\A\B\C.X + Fc:\a\b\e: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+87c87
+< FC:\A\B\C.X + FD:\A\B: with 0 FC:\A\B\C.X\D:\A\B, only 0 FC:\A\B\C.X\D:\A\B, gen 0 FC:\A\B\C.X\D:\A\B
+---
+> FC:\A\B\C.X + FD:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+103,105c103,105
+< FC:\A\B\C.X + F\Y: with 0 FC:\A\B\C.X\C:\Y, only 0 FC:\A\B\C.X\C:\Y, gen 0 FC:\A\B\C.X\C:\Y
+<   same 1, prefix 0 FC, api 800401ee -, rel 0 F..\..\..\Y, api 401e5 FC:\Y
+< FC:\A\B\C.X + F\\S\H\D\F: with 0 FC:\A\B\C.X\S\H\D\F, only 0 FC:\A\B\C.X\S\H\D\F, gen 0 FC:\A\B\C.X\S\H\D\F
+---
+> FC:\A\B\C.X + F\Y: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+>   same 1, prefix 0 FC:\, api 800401ee -, rel 0 F..\..\..\Y, api 401e5 FC:\Y
+> FC:\A\B\C.X + F\\S\H\D\F: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+107c107
+< FC:\A\B\C.X + F\\S\I: with 0 FC:\A\B\C.X\S\I, only 0 FC:\A\B\C.X\S\I, gen 0 FC:\A\B\C.X\S\I
+---
+> FC:\A\B\C.X + F\\S\I: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+113,114c113,114
+< FC:\A\B\C.X + FC:\AB\C: with 0 FC:\A\B\C.X\C:\AB\C, only 0 FC:\A\B\C.X\C:\AB\C, gen 0 FC:\A\B\C.X\C:\AB\C
+<   same 1, prefix 0 FC:\A, api 800401ee -, rel 0 F..\..\B\C, api 401e5 FC:\AB\C
+---
+> FC:\A\B\C.X + FC:\AB\C: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+>   same 1, prefix 0 FC:\, api 800401ee -, rel 0 F..\..\..\AB\C, api 401e5 FC:\AB\C
+117c117
+< FC:\A\B\C.X + A2: with 0 -, only 0 -, gen 0 -
+---
+> FC:\A\B\C.X + A2: with 0 A1, only 0 A1, gen 0 A1
+119c119
+< FC:\A\B\C.X + A3: with 0 -, only 0 -, gen 0 -
+---
+> FC:\A\B\C.X + A3: with 0 A2, only 0 A2, gen 0 A2
+121c121
+< FC:\A\B\C.X + A4: with 0 -, only 0 -, gen 0 -
+---
+> FC:\A\B\C.X + A4: with 0 A3, only 0 A3, gen 0 A3
+123c123
+< FC:\A\B\C.X + FC:\A\B: with 0 FC:\A\B\C.X\C:\A\B, only 0 FC:\A\B\C.X\C:\A\B, gen 0 FC:\A\B\C.X\C:\A\B
+---
+> FC:\A\B\C.X + FC:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+125c125
+< FC:\ + FC:\A\B\C.X: with 0 FC:\C:\A\B\C.X, only 0 FC:\C:\A\B\C.X, gen 0 FC:\C:\A\B\C.X
+---
+> FC:\ + FC:\A\B\C.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+127c127
+< FC:\ + FC:\A\D.X: with 0 FC:\C:\A\D.X, only 0 FC:\C:\A\D.X, gen 0 FC:\C:\A\D.X
+---
+> FC:\ + FC:\A\D.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+129c129
+< FC:\ + FC:\A: with 0 FC:\C:\A, only 0 FC:\C:\A, gen 0 FC:\C:\A
+---
+> FC:\ + FC:\A: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+131c131
+< FC:\ + Fc:\a\b\e: with 0 FC:\c:\a\b\e, only 0 FC:\c:\a\b\e, gen 0 FC:\c:\a\b\e
+---
+> FC:\ + Fc:\a\b\e: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+133c133
+< FC:\ + FD:\A\B: with 0 FC:\D:\A\B, only 0 FC:\D:\A\B, gen 0 FC:\D:\A\B
+---
+> FC:\ + FD:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+149c149
+< FC:\ + F\Y: with 0 FC:\C:\Y, only 0 FC:\C:\Y, gen 0 FC:\C:\Y
+---
+> FC:\ + F\Y: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+151c151
+< FC:\ + F\\S\H\D\F: with 0 FC:\S\H\D\F, only 0 FC:\S\H\D\F, gen 0 FC:\S\H\D\F
+---
+> FC:\ + F\\S\H\D\F: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+153c153
+< FC:\ + F\\S\I: with 0 FC:\S\I, only 0 FC:\S\I, gen 0 FC:\S\I
+---
+> FC:\ + F\\S\I: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+159c159
+< FC:\ + FC:\AB\C: with 0 FC:\C:\AB\C, only 0 FC:\C:\AB\C, gen 0 FC:\C:\AB\C
+---
+> FC:\ + FC:\AB\C: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+163c163
+< FC:\ + A2: with 0 -, only 0 -, gen 0 -
+---
+> FC:\ + A2: with 0 A1, only 0 A1, gen 0 A1
+165c165
+< FC:\ + A3: with 0 -, only 0 -, gen 0 -
+---
+> FC:\ + A3: with 0 A2, only 0 A2, gen 0 A2
+167c167
+< FC:\ + A4: with 0 -, only 0 -, gen 0 -
+---
+> FC:\ + A4: with 0 A3, only 0 A3, gen 0 A3
+169c169
+< FC:\ + FC:\A\B: with 0 FC:\C:\A\B, only 0 FC:\C:\A\B, gen 0 FC:\C:\A\B
+---
+> FC:\ + FC:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+171c171
+< FA\B + FC:\A\B\C.X: with 0 FA\B\C:\A\B\C.X, only 0 FA\B\C:\A\B\C.X, gen 0 FA\B\C:\A\B\C.X
+---
+> FA\B + FC:\A\B\C.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+173c173
+< FA\B + FC:\A\D.X: with 0 FA\B\C:\A\D.X, only 0 FA\B\C:\A\D.X, gen 0 FA\B\C:\A\D.X
+---
+> FA\B + FC:\A\D.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+175c175
+< FA\B + FC:\A: with 0 FA\B\C:\A, only 0 FA\B\C:\A, gen 0 FA\B\C:\A
+---
+> FA\B + FC:\A: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+177c177
+< FA\B + Fc:\a\b\e: with 0 FA\B\c:\a\b\e, only 0 FA\B\c:\a\b\e, gen 0 FA\B\c:\a\b\e
+---
+> FA\B + Fc:\a\b\e: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+179c179
+< FA\B + FD:\A\B: with 0 FA\B\D:\A\B, only 0 FA\B\D:\A\B, gen 0 FA\B\D:\A\B
+---
+> FA\B + FD:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+187c187
+< FA\B + F..\..\Y: with 0 F\Y, only 0 F\Y, gen 0 F\Y
+---
+> FA\B + F..\..\Y: with 0 FY, only 0 FY, gen 0 FY
+189c189
+< FA\B + F..\..\..\Y: with 0 F\Y, only 0 F\Y, gen 0 F\Y
+---
+> FA\B + F..\..\..\Y: with 0 F..\Y, only 0 F..\Y, gen 0 F..\Y
+195c195
+< FA\B + F\Y: with 0 FA\B\C:\Y, only 0 FA\B\C:\Y, gen 0 FA\B\C:\Y
+---
+> FA\B + F\Y: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+197c197
+< FA\B + F\\S\H\D\F: with 0 FA\B\S\H\D\F, only 0 FA\B\S\H\D\F, gen 0 FA\B\S\H\D\F
+---
+> FA\B + F\\S\H\D\F: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+199c199
+< FA\B + F\\S\I: with 0 FA\B\S\I, only 0 FA\B\S\I, gen 0 FA\B\S\I
+---
+> FA\B + F\\S\I: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+205c205
+< FA\B + FC:\AB\C: with 0 FA\B\C:\AB\C, only 0 FA\B\C:\AB\C, gen 0 FA\B\C:\AB\C
+---
+> FA\B + FC:\AB\C: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+209c209
+< FA\B + A2: with 0 -, only 0 -, gen 0 -
+---
+> FA\B + A2: with 0 A1, only 0 A1, gen 0 A1
+211c211
+< FA\B + A3: with 0 -, only 0 -, gen 0 -
+---
+> FA\B + A3: with 0 A2, only 0 A2, gen 0 A2
+213c213
+< FA\B + A4: with 0 -, only 0 -, gen 0 -
+---
+> FA\B + A4: with 0 A3, only 0 A3, gen 0 A3
+215c215
+< FA\B + FC:\A\B: with 0 FA\B\C:\A\B, only 0 FA\B\C:\A\B, gen 0 FA\B\C:\A\B
+---
+> FA\B + FC:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+217c217
+< FX + FC:\A\B\C.X: with 0 FX\C:\A\B\C.X, only 0 FX\C:\A\B\C.X, gen 0 FX\C:\A\B\C.X
+---
+> FX + FC:\A\B\C.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+219c219
+< FX + FC:\A\D.X: with 0 FX\C:\A\D.X, only 0 FX\C:\A\D.X, gen 0 FX\C:\A\D.X
+---
+> FX + FC:\A\D.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+221c221
+< FX + FC:\A: with 0 FX\C:\A, only 0 FX\C:\A, gen 0 FX\C:\A
+---
+> FX + FC:\A: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+223c223
+< FX + Fc:\a\b\e: with 0 FX\c:\a\b\e, only 0 FX\c:\a\b\e, gen 0 FX\c:\a\b\e
+---
+> FX + Fc:\a\b\e: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+225c225
+< FX + FD:\A\B: with 0 FX\D:\A\B, only 0 FX\D:\A\B, gen 0 FX\D:\A\B
+---
+> FX + FD:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+231c231
+< FX + F..\Y: with 0 F\Y, only 0 F\Y, gen 0 F\Y
+---
+> FX + F..\Y: with 0 FY, only 0 FY, gen 0 FY
+233c233
+< FX + F..\..\Y: with 0 F\Y, only 0 F\Y, gen 0 F\Y
+---
+> FX + F..\..\Y: with 0 F..\Y, only 0 F..\Y, gen 0 F..\Y
+235c235
+< FX + F..\..\..\Y: with 0 F\Y, only 0 F\Y, gen 0 F\Y
+---
+> FX + F..\..\..\Y: with 0 F..\..\Y, only 0 F..\..\Y, gen 0 F..\..\Y
+237c237
+< FX + F..: with 0 F\, only 0 F\, gen 0 F\
+---
+> FX + F..: with 0 F, only 0 F, gen 0 F
+241c241
+< FX + F\Y: with 0 FX\C:\Y, only 0 FX\C:\Y, gen 0 FX\C:\Y
+---
+> FX + F\Y: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+243c243
+< FX + F\\S\H\D\F: with 0 FX\S\H\D\F, only 0 FX\S\H\D\F, gen 0 FX\S\H\D\F
+---
+> FX + F\\S\H\D\F: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+245c245
+< FX + F\\S\I: with 0 FX\S\I, only 0 FX\S\I, gen 0 FX\S\I
+---
+> FX + F\\S\I: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+249c249
+< FX + F..\A\C: with 0 F\A\C, only 0 F\A\C, gen 0 F\A\C
+---
+> FX + F..\A\C: with 0 FA\C, only 0 FA\C, gen 0 FA\C
+251c251
+< FX + FC:\AB\C: with 0 FX\C:\AB\C, only 0 FX\C:\AB\C, gen 0 FX\C:\AB\C
+---
+> FX + FC:\AB\C: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+255c255
+< FX + A2: with 0 -, only 0 -, gen 0 -
+---
+> FX + A2: with 0 A1, only 0 A1, gen 0 A1
+257c257
+< FX + A3: with 0 -, only 0 -, gen 0 -
+---
+> FX + A3: with 0 A2, only 0 A2, gen 0 A2
+259c259
+< FX + A4: with 0 -, only 0 -, gen 0 -
+---
+> FX + A4: with 0 A3, only 0 A3, gen 0 A3
+261c261
+< FX + FC:\A\B: with 0 FX\C:\A\B, only 0 FX\C:\A\B, gen 0 FX\C:\A\B
+---
+> FX + FC:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+263c263
+< F..\A\B + FC:\A\B\C.X: with 0 F..\A\B\C:\A\B\C.X, only 0 F..\A\B\C:\A\B\C.X, gen 0 F..\A\B\C:\A\B\C.X
+---
+> F..\A\B + FC:\A\B\C.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+265c265
+< F..\A\B + FC:\A\D.X: with 0 F..\A\B\C:\A\D.X, only 0 F..\A\B\C:\A\D.X, gen 0 F..\A\B\C:\A\D.X
+---
+> F..\A\B + FC:\A\D.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+267c267
+< F..\A\B + FC:\A: with 0 F..\A\B\C:\A, only 0 F..\A\B\C:\A, gen 0 F..\A\B\C:\A
+---
+> F..\A\B + FC:\A: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+269c269
+< F..\A\B + Fc:\a\b\e: with 0 F..\A\B\c:\a\b\e, only 0 F..\A\B\c:\a\b\e, gen 0 F..\A\B\c:\a\b\e
+---
+> F..\A\B + Fc:\a\b\e: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+271c271
+< F..\A\B + FD:\A\B: with 0 F..\A\B\D:\A\B, only 0 F..\A\B\D:\A\B, gen 0 F..\A\B\D:\A\B
+---
+> F..\A\B + FD:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+281c281
+< F..\A\B + F..\..\..\Y: with 0 F..\Y, only 0 F..\Y, gen 0 F..\Y
+---
+> F..\A\B + F..\..\..\Y: with 0 F..\..\Y, only 0 F..\..\Y, gen 0 F..\..\Y
+287c287
+< F..\A\B + F\Y: with 0 F..\A\B\C:\Y, only 0 F..\A\B\C:\Y, gen 0 F..\A\B\C:\Y
+---
+> F..\A\B + F\Y: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+289c289
+< F..\A\B + F\\S\H\D\F: with 0 F..\A\B\S\H\D\F, only 0 F..\A\B\S\H\D\F, gen 0 F..\A\B\S\H\D\F
+---
+> F..\A\B + F\\S\H\D\F: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+291c291
+< F..\A\B + F\\S\I: with 0 F..\A\B\S\I, only 0 F..\A\B\S\I, gen 0 F..\A\B\S\I
+---
+> F..\A\B + F\\S\I: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+297c297
+< F..\A\B + FC:\AB\C: with 0 F..\A\B\C:\AB\C, only 0 F..\A\B\C:\AB\C, gen 0 F..\A\B\C:\AB\C
+---
+> F..\A\B + FC:\AB\C: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+301c301
+< F..\A\B + A2: with 0 -, only 0 -, gen 0 -
+---
+> F..\A\B + A2: with 0 A1, only 0 A1, gen 0 A1
+303c303
+< F..\A\B + A3: with 0 -, only 0 -, gen 0 -
+---
+> F..\A\B + A3: with 0 A2, only 0 A2, gen 0 A2
+305c305
+< F..\A\B + A4: with 0 -, only 0 -, gen 0 -
+---
+> F..\A\B + A4: with 0 A3, only 0 A3, gen 0 A3
+307c307
+< F..\A\B + FC:\A\B: with 0 F..\A\B\C:\A\B, only 0 F..\A\B\C:\A\B, gen 0 F..\A\B\C:\A\B
+---
+> F..\A\B + FC:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+309c309
+< F\A\B + FC:\A\B\C.X: with 0 FC:\A\B\C:\A\B\C.X, only 0 FC:\A\B\C:\A\B\C.X, gen 0 FC:\A\B\C:\A\B\C.X
+---
+> F\A\B + FC:\A\B\C.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+311c311
+< F\A\B + FC:\A\D.X: with 0 FC:\A\B\C:\A\D.X, only 0 FC:\A\B\C:\A\D.X, gen 0 FC:\A\B\C:\A\D.X
+---
+> F\A\B + FC:\A\D.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+313c313
+< F\A\B + FC:\A: with 0 FC:\A\B\C:\A, only 0 FC:\A\B\C:\A, gen 0 FC:\A\B\C:\A
+---
+> F\A\B + FC:\A: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+315c315
+< F\A\B + Fc:\a\b\e: with 0 FC:\A\B\c:\a\b\e, only 0 FC:\A\B\c:\a\b\e, gen 0 FC:\A\B\c:\a\b\e
+---
+> F\A\B + Fc:\a\b\e: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+317c317
+< F\A\B + FD:\A\B: with 0 FC:\A\B\D:\A\B, only 0 FC:\A\B\D:\A\B, gen 0 FC:\A\B\D:\A\B
+---
+> F\A\B + FD:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+333,335c333,335
+< F\A\B + F\Y: with 0 FC:\A\B\C:\Y, only 0 FC:\A\B\C:\Y, gen 0 FC:\A\B\C:\Y
+<   same 1, prefix 0 FC, api 800401ee -, rel 0 F..\..\Y, api 401e5 FC:\Y
+< F\A\B + F\\S\H\D\F: with 0 FC:\A\B\S\H\D\F, only 0 FC:\A\B\S\H\D\F, gen 0 FC:\A\B\S\H\D\F
+---
+> F\A\B + F\Y: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+>   same 1, prefix 0 FC:\, api 800401ee -, rel 0 F..\..\Y, api 401e5 FC:\Y
+> F\A\B + F\\S\H\D\F: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+337c337
+< F\A\B + F\\S\I: with 0 FC:\A\B\S\I, only 0 FC:\A\B\S\I, gen 0 FC:\A\B\S\I
+---
+> F\A\B + F\\S\I: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+343,344c343,344
+< F\A\B + FC:\AB\C: with 0 FC:\A\B\C:\AB\C, only 0 FC:\A\B\C:\AB\C, gen 0 FC:\A\B\C:\AB\C
+<   same 1, prefix 0 FC:\A, api 800401ee -, rel 0 F..\B\C, api 401e5 FC:\AB\C
+---
+> F\A\B + FC:\AB\C: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+>   same 1, prefix 0 FC:\, api 800401ee -, rel 0 F..\..\AB\C, api 401e5 FC:\AB\C
+347c347
+< F\A\B + A2: with 0 -, only 0 -, gen 0 -
+---
+> F\A\B + A2: with 0 A1, only 0 A1, gen 0 A1
+349c349
+< F\A\B + A3: with 0 -, only 0 -, gen 0 -
+---
+> F\A\B + A3: with 0 A2, only 0 A2, gen 0 A2
+351c351
+< F\A\B + A4: with 0 -, only 0 -, gen 0 -
+---
+> F\A\B + A4: with 0 A3, only 0 A3, gen 0 A3
+353c353
+< F\A\B + FC:\A\B: with 0 FC:\A\B\C:\A\B, only 0 FC:\A\B\C:\A\B, gen 0 FC:\A\B\C:\A\B
+---
+> F\A\B + FC:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+355c355
+< F + FC:\A\B\C.X: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F + FC:\A\B\C.X: with 0 FC:\A\B\C.X, only 0 FC:\A\B\C.X, gen 0 FC:\A\B\C.X
+357c357
+< F + FC:\A\D.X: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F + FC:\A\D.X: with 0 FC:\A\D.X, only 0 FC:\A\D.X, gen 0 FC:\A\D.X
+359c359
+< F + FC:\A: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F + FC:\A: with 0 FC:\A, only 0 FC:\A, gen 0 FC:\A
+361c361
+< F + Fc:\a\b\e: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F + Fc:\a\b\e: with 0 Fc:\a\b\e, only 0 Fc:\a\b\e, gen 0 Fc:\a\b\e
+363c363
+< F + FD:\A\B: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F + FD:\A\B: with 0 FD:\A\B, only 0 FD:\A\B, gen 0 FD:\A\B
+365c365
+< F + FY: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F + FY: with 0 FY, only 0 FY, gen 0 FY
+367c367
+< F + FY\Z: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F + FY\Z: with 0 FY\Z, only 0 FY\Z, gen 0 FY\Z
+369c369
+< F + F..\Y: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F + F..\Y: with 0 F..\Y, only 0 F..\Y, gen 0 F..\Y
+371c371
+< F + F..\..\Y: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F + F..\..\Y: with 0 F..\..\Y, only 0 F..\..\Y, gen 0 F..\..\Y
+373c373
+< F + F..\..\..\Y: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F + F..\..\..\Y: with 0 F..\..\..\Y, only 0 F..\..\..\Y, gen 0 F..\..\..\Y
+375c375
+< F + F..: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F + F..: with 0 F..\, only 0 F..\, gen 0 F..\
+379c379
+< F + F\Y: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F + F\Y: with 0 FC:\Y, only 0 FC:\Y, gen 0 FC:\Y
+381c381
+< F + F\\S\H\D\F: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F + F\\S\H\D\F: with 0 F\\S\H\D\F, only 0 F\\S\H\D\F, gen 0 F\\S\H\D\F
+383c383
+< F + F\\S\I: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F + F\\S\I: with 0 F\\S\I, only 0 F\\S\I, gen 0 F\\S\I
+385c385
+< F + FA\C: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F + FA\C: with 0 FA\C, only 0 FA\C, gen 0 FA\C
+387c387
+< F + F..\A\C: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F + F..\A\C: with 0 F..\A\C, only 0 F..\A\C, gen 0 F..\A\C
+389c389
+< F + FC:\AB\C: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F + FC:\AB\C: with 0 FC:\AB\C, only 0 FC:\AB\C, gen 0 FC:\AB\C
+393c393
+< F + A2: with 0 -, only 0 -, gen 0 -
+---
+> F + A2: with 0 A1, only 0 A1, gen 0 A1
+395c395
+< F + A3: with 0 -, only 0 -, gen 0 -
+---
+> F + A3: with 0 A2, only 0 A2, gen 0 A2
+397c397
+< F + A4: with 0 -, only 0 -, gen 0 -
+---
+> F + A4: with 0 A3, only 0 A3, gen 0 A3
+399c399
+< F + FC:\A\B: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F + FC:\A\B: with 0 FC:\A\B, only 0 FC:\A\B, gen 0 FC:\A\B
+401c401
+< F\\S\H\D\E + FC:\A\B\C.X: with 0 F\\S\H\D\E\C:\A\B\C.X, only 0 F\\S\H\D\E\C:\A\B\C.X, gen 0 F\\S\H\D\E\C:\A\B\C.X
+---
+> F\\S\H\D\E + FC:\A\B\C.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+403c403
+< F\\S\H\D\E + FC:\A\D.X: with 0 F\\S\H\D\E\C:\A\D.X, only 0 F\\S\H\D\E\C:\A\D.X, gen 0 F\\S\H\D\E\C:\A\D.X
+---
+> F\\S\H\D\E + FC:\A\D.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+405c405
+< F\\S\H\D\E + FC:\A: with 0 F\\S\H\D\E\C:\A, only 0 F\\S\H\D\E\C:\A, gen 0 F\\S\H\D\E\C:\A
+---
+> F\\S\H\D\E + FC:\A: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+407c407
+< F\\S\H\D\E + Fc:\a\b\e: with 0 F\\S\H\D\E\c:\a\b\e, only 0 F\\S\H\D\E\c:\a\b\e, gen 0 F\\S\H\D\E\c:\a\b\e
+---
+> F\\S\H\D\E + Fc:\a\b\e: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+409c409
+< F\\S\H\D\E + FD:\A\B: with 0 F\\S\H\D\E\D:\A\B, only 0 F\\S\H\D\E\D:\A\B, gen 0 F\\S\H\D\E\D:\A\B
+---
+> F\\S\H\D\E + FD:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+425c425
+< F\\S\H\D\E + F\Y: with 0 F\\S\H\D\E\C:\Y, only 0 F\\S\H\D\E\C:\Y, gen 0 F\\S\H\D\E\C:\Y
+---
+> F\\S\H\D\E + F\Y: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+427c427
+< F\\S\H\D\E + F\\S\H\D\F: with 0 F\\S\H\D\E\S\H\D\F, only 0 F\\S\H\D\E\S\H\D\F, gen 0 F\\S\H\D\E\S\H\D\F
+---
+> F\\S\H\D\E + F\\S\H\D\F: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+429c429
+< F\\S\H\D\E + F\\S\I: with 0 F\\S\H\D\E\S\I, only 0 F\\S\H\D\E\S\I, gen 0 F\\S\H\D\E\S\I
+---
+> F\\S\H\D\E + F\\S\I: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+435c435
+< F\\S\H\D\E + FC:\AB\C: with 0 F\\S\H\D\E\C:\AB\C, only 0 F\\S\H\D\E\C:\AB\C, gen 0 F\\S\H\D\E\C:\AB\C
+---
+> F\\S\H\D\E + FC:\AB\C: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+439c439
+< F\\S\H\D\E + A2: with 0 -, only 0 -, gen 0 -
+---
+> F\\S\H\D\E + A2: with 0 A1, only 0 A1, gen 0 A1
+441c441
+< F\\S\H\D\E + A3: with 0 -, only 0 -, gen 0 -
+---
+> F\\S\H\D\E + A3: with 0 A2, only 0 A2, gen 0 A2
+443c443
+< F\\S\H\D\E + A4: with 0 -, only 0 -, gen 0 -
+---
+> F\\S\H\D\E + A4: with 0 A3, only 0 A3, gen 0 A3
+445c445
+< F\\S\H\D\E + FC:\A\B: with 0 F\\S\H\D\E\C:\A\B, only 0 F\\S\H\D\E\C:\A\B, gen 0 F\\S\H\D\E\C:\A\B
+---
+> F\\S\H\D\E + FC:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+447c447
+< FC:\A + FC:\A\B\C.X: with 0 FC:\A\C:\A\B\C.X, only 0 FC:\A\C:\A\B\C.X, gen 0 FC:\A\C:\A\B\C.X
+---
+> FC:\A + FC:\A\B\C.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+449c449
+< FC:\A + FC:\A\D.X: with 0 FC:\A\C:\A\D.X, only 0 FC:\A\C:\A\D.X, gen 0 FC:\A\C:\A\D.X
+---
+> FC:\A + FC:\A\D.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+451c451
+< FC:\A + FC:\A: with 0 FC:\A\C:\A, only 0 FC:\A\C:\A, gen 0 FC:\A\C:\A
+---
+> FC:\A + FC:\A: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+453c453
+< FC:\A + Fc:\a\b\e: with 0 FC:\A\c:\a\b\e, only 0 FC:\A\c:\a\b\e, gen 0 FC:\A\c:\a\b\e
+---
+> FC:\A + Fc:\a\b\e: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+455c455
+< FC:\A + FD:\A\B: with 0 FC:\A\D:\A\B, only 0 FC:\A\D:\A\B, gen 0 FC:\A\D:\A\B
+---
+> FC:\A + FD:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+471,473c471,473
+< FC:\A + F\Y: with 0 FC:\A\C:\Y, only 0 FC:\A\C:\Y, gen 0 FC:\A\C:\Y
+<   same 1, prefix 0 FC, api 800401ee -, rel 0 F..\Y, api 401e5 FC:\Y
+< FC:\A + F\\S\H\D\F: with 0 FC:\A\S\H\D\F, only 0 FC:\A\S\H\D\F, gen 0 FC:\A\S\H\D\F
+---
+> FC:\A + F\Y: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+>   same 1, prefix 0 FC:\, api 800401ee -, rel 0 F..\Y, api 401e5 FC:\Y
+> FC:\A + F\\S\H\D\F: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+475c475
+< FC:\A + F\\S\I: with 0 FC:\A\S\I, only 0 FC:\A\S\I, gen 0 FC:\A\S\I
+---
+> FC:\A + F\\S\I: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+481,482c481,482
+< FC:\A + FC:\AB\C: with 0 FC:\A\C:\AB\C, only 0 FC:\A\C:\AB\C, gen 0 FC:\A\C:\AB\C
+<   same 1, prefix 401e4 FC:\A, api 800401ee -, rel 0 FB\C, api 401e5 FC:\AB\C
+---
+> FC:\A + FC:\AB\C: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+>   same 1, prefix 0 FC:\, api 800401ee -, rel 0 F..\AB\C, api 401e5 FC:\AB\C
+485c485
+< FC:\A + A2: with 0 -, only 0 -, gen 0 -
+---
+> FC:\A + A2: with 0 A1, only 0 A1, gen 0 A1
+487c487
+< FC:\A + A3: with 0 -, only 0 -, gen 0 -
+---
+> FC:\A + A3: with 0 A2, only 0 A2, gen 0 A2
+489c489
+< FC:\A + A4: with 0 -, only 0 -, gen 0 -
+---
+> FC:\A + A4: with 0 A3, only 0 A3, gen 0 A3
+491c491
+< FC:\A + FC:\A\B: with 0 FC:\A\C:\A\B, only 0 FC:\A\C:\A\B, gen 0 FC:\A\C:\A\B
+---
+> FC:\A + FC:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+493c493
+< F.. + FC:\A\B\C.X: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F.. + FC:\A\B\C.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+495c495
+< F.. + FC:\A\D.X: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F.. + FC:\A\D.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+497c497
+< F.. + FC:\A: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F.. + FC:\A: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+499c499
+< F.. + Fc:\a\b\e: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F.. + Fc:\a\b\e: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+501c501
+< F.. + FD:\A\B: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F.. + FD:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+503c503
+< F.. + FY: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F.. + FY: with 0 F..\Y, only 0 F..\Y, gen 0 F..\Y
+505c505
+< F.. + FY\Z: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F.. + FY\Z: with 0 F..\Y\Z, only 0 F..\Y\Z, gen 0 F..\Y\Z
+507c507
+< F.. + F..\Y: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F.. + F..\Y: with 0 F..\..\Y, only 0 F..\..\Y, gen 0 F..\..\Y
+509c509
+< F.. + F..\..\Y: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F.. + F..\..\Y: with 0 F..\..\..\Y, only 0 F..\..\..\Y, gen 0 F..\..\..\Y
+511c511
+< F.. + F..\..\..\Y: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F.. + F..\..\..\Y: with 0 F..\..\..\..\Y, only 0 F..\..\..\..\Y, gen 0 F..\..\..\..\Y
+513c513
+< F.. + F..: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F.. + F..: with 0 F..\..\, only 0 F..\..\, gen 0 F..\..\
+517c517
+< F.. + F\Y: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F.. + F\Y: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+519c519
+< F.. + F\\S\H\D\F: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F.. + F\\S\H\D\F: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+521c521
+< F.. + F\\S\I: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F.. + F\\S\I: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+523c523
+< F.. + FA\C: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F.. + FA\C: with 0 F..\A\C, only 0 F..\A\C, gen 0 F..\A\C
+525c525
+< F.. + F..\A\C: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F.. + F..\A\C: with 0 F..\..\A\C, only 0 F..\..\A\C, gen 0 F..\..\A\C
+527c527
+< F.. + FC:\AB\C: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F.. + FC:\AB\C: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+531c531
+< F.. + A2: with 0 -, only 0 -, gen 0 -
+---
+> F.. + A2: with 0 A1, only 0 A1, gen 0 A1
+533c533
+< F.. + A3: with 0 -, only 0 -, gen 0 -
+---
+> F.. + A3: with 0 A2, only 0 A2, gen 0 A2
+535c535
+< F.. + A4: with 0 -, only 0 -, gen 0 -
+---
+> F.. + A4: with 0 A3, only 0 A3, gen 0 A3
+537c537
+< F.. + FC:\A\B: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F.. + FC:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+539c539
+< F..\.. + FC:\A\B\C.X: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F..\.. + FC:\A\B\C.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+541c541
+< F..\.. + FC:\A\D.X: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F..\.. + FC:\A\D.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+543c543
+< F..\.. + FC:\A: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F..\.. + FC:\A: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+545c545
+< F..\.. + Fc:\a\b\e: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F..\.. + Fc:\a\b\e: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+547c547
+< F..\.. + FD:\A\B: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F..\.. + FD:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+549c549
+< F..\.. + FY: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F..\.. + FY: with 0 F..\..\Y, only 0 F..\..\Y, gen 0 F..\..\Y
+551c551
+< F..\.. + FY\Z: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F..\.. + FY\Z: with 0 F..\..\Y\Z, only 0 F..\..\Y\Z, gen 0 F..\..\Y\Z
+553c553
+< F..\.. + F..\Y: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F..\.. + F..\Y: with 0 F..\..\..\Y, only 0 F..\..\..\Y, gen 0 F..\..\..\Y
+555c555
+< F..\.. + F..\..\Y: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F..\.. + F..\..\Y: with 0 F..\..\..\..\Y, only 0 F..\..\..\..\Y, gen 0 F..\..\..\..\Y
+557c557
+< F..\.. + F..\..\..\Y: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F..\.. + F..\..\..\Y: with 0 F..\..\..\..\..\Y, only 0 F..\..\..\..\..\Y, gen 0 F..\..\..\..\..\Y
+559c559
+< F..\.. + F..: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F..\.. + F..: with 0 F..\..\..\, only 0 F..\..\..\, gen 0 F..\..\..\
+563c563
+< F..\.. + F\Y: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F..\.. + F\Y: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+565c565
+< F..\.. + F\\S\H\D\F: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F..\.. + F\\S\H\D\F: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+567c567
+< F..\.. + F\\S\I: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F..\.. + F\\S\I: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+569c569
+< F..\.. + FA\C: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F..\.. + FA\C: with 0 F..\..\A\C, only 0 F..\..\A\C, gen 0 F..\..\A\C
+571c571
+< F..\.. + F..\A\C: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F..\.. + F..\A\C: with 0 F..\..\..\A\C, only 0 F..\..\..\A\C, gen 0 F..\..\..\A\C
+573c573
+< F..\.. + FC:\AB\C: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F..\.. + FC:\AB\C: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+577c577
+< F..\.. + A2: with 0 -, only 0 -, gen 0 -
+---
+> F..\.. + A2: with 0 A1, only 0 A1, gen 0 A1
+579c579
+< F..\.. + A3: with 0 -, only 0 -, gen 0 -
+---
+> F..\.. + A3: with 0 A2, only 0 A2, gen 0 A2
+581c581
+< F..\.. + A4: with 0 -, only 0 -, gen 0 -
+---
+> F..\.. + A4: with 0 A3, only 0 A3, gen 0 A3
+583c583
+< F..\.. + FC:\A\B: with 8000ffff -, only 8000ffff -, gen 8000ffff -
+---
+> F..\.. + FC:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+585c585
+< FC:\A\ + FC:\A\B\C.X: with 0 FC:\A\C:\A\B\C.X, only 0 FC:\A\C:\A\B\C.X, gen 0 FC:\A\C:\A\B\C.X
+---
+> FC:\A\ + FC:\A\B\C.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+587c587
+< FC:\A\ + FC:\A\D.X: with 0 FC:\A\C:\A\D.X, only 0 FC:\A\C:\A\D.X, gen 0 FC:\A\C:\A\D.X
+---
+> FC:\A\ + FC:\A\D.X: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+589c589
+< FC:\A\ + FC:\A: with 0 FC:\A\C:\A, only 0 FC:\A\C:\A, gen 0 FC:\A\C:\A
+---
+> FC:\A\ + FC:\A: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+591c591
+< FC:\A\ + Fc:\a\b\e: with 0 FC:\A\c:\a\b\e, only 0 FC:\A\c:\a\b\e, gen 0 FC:\A\c:\a\b\e
+---
+> FC:\A\ + Fc:\a\b\e: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+593c593
+< FC:\A\ + FD:\A\B: with 0 FC:\A\D:\A\B, only 0 FC:\A\D:\A\B, gen 0 FC:\A\D:\A\B
+---
+> FC:\A\ + FD:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+609,611c609,611
+< FC:\A\ + F\Y: with 0 FC:\A\C:\Y, only 0 FC:\A\C:\Y, gen 0 FC:\A\C:\Y
+<   same 1, prefix 0 FC, api 800401ee -, rel 0 F..\Y, api 401e5 FC:\Y
+< FC:\A\ + F\\S\H\D\F: with 0 FC:\A\S\H\D\F, only 0 FC:\A\S\H\D\F, gen 0 FC:\A\S\H\D\F
+---
+> FC:\A\ + F\Y: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+>   same 1, prefix 0 FC:\, api 800401ee -, rel 0 F..\Y, api 401e5 FC:\Y
+> FC:\A\ + F\\S\H\D\F: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+613c613
+< FC:\A\ + F\\S\I: with 0 FC:\A\S\I, only 0 FC:\A\S\I, gen 0 FC:\A\S\I
+---
+> FC:\A\ + F\\S\I: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+619,620c619,620
+< FC:\A\ + FC:\AB\C: with 0 FC:\A\C:\AB\C, only 0 FC:\A\C:\AB\C, gen 0 FC:\A\C:\AB\C
+<   same 1, prefix 401e4 FC:\A, api 800401ee -, rel 0 FB\C, api 401e5 FC:\AB\C
+---
+> FC:\A\ + FC:\AB\C: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+>   same 1, prefix 0 FC:\, api 800401ee -, rel 0 F..\AB\C, api 401e5 FC:\AB\C
+623c623
+< FC:\A\ + A2: with 0 -, only 0 -, gen 0 -
+---
+> FC:\A\ + A2: with 0 A1, only 0 A1, gen 0 A1
+625c625
+< FC:\A\ + A3: with 0 -, only 0 -, gen 0 -
+---
+> FC:\A\ + A3: with 0 A2, only 0 A2, gen 0 A2
+627c627
+< FC:\A\ + A4: with 0 -, only 0 -, gen 0 -
+---
+> FC:\A\ + A4: with 0 A3, only 0 A3, gen 0 A3
+629c629
+< FC:\A\ + FC:\A\B: with 0 FC:\A\C:\A\B, only 0 FC:\A\C:\A\B, gen 0 FC:\A\C:\A\B
+---
+> FC:\A\ + FC:\A\B: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+639c639
+<   same 1, prefix 0 -, api 0 -, rel 0 [A1|F..\B|I!x]
+---
+>   same 1, prefix 0 FC:\, api 0 FC:\, rel 0 [A1|F..\B|I!x]
+641c641
+<   same 1, prefix 0 [FC:\A|I!x], api 0 [FC:\A|I!x], rel 0 [A1|FB|I!x]
+---
+>   same 1, prefix 0 FC:\A, api 0 FC:\A, rel 0 [A1|FB|I!x]
+671c671
+<   same 1, prefix 401e5 [FC:\A|I!x], api 401e5 [FC:\A|I!x], rel 0 -
+---
+>   same 1, prefix 401e5 [FC:\A|I!x], api 401e5 [FC:\A|I!x], rel 0 A1
+677c677
+<   same 1, prefix 0 -, api 0 -, rel 0 [A2|F..\B|I!x]
+---
+>   same 1, prefix 0 FC:\, api 0 FC:\, rel 0 [A2|F..\B|I!x]
+679c679
+<   same 1, prefix 0 [FC:\A|I!x|I!y], api 0 [FC:\A|I!x|I!y], rel 0 [A2|FB|I!x]
+---
+>   same 1, prefix 0 FC:\A, api 0 FC:\A, rel 0 [A2|FB|I!x]
+709c709
+<   same 1, prefix 401e5 [FC:\A|I!x], api 401e5 [FC:\A|I!x], rel 0 -
+---
+>   same 1, prefix 401e5 [FC:\A|I!x], api 401e5 [FC:\A|I!x], rel 0 A1
+715c715
+<   same 1, prefix 0 -, api 0 -, rel 0 [A2|F..\B|I!x]
+---
+>   same 1, prefix 0 FC:\, api 0 FC:\, rel 0 [A2|F..\B|I!x]
+717c717
+<   same 1, prefix 0 [FC:\A|I!x|I!z], api 0 [FC:\A|I!x|I!z], rel 0 [A2|FB|I!x]
+---
+>   same 1, prefix 0 FC:\A, api 0 FC:\A, rel 0 [A2|FB|I!x]
+747c747
+<   same 1, prefix 0 -, api 0 -, rel 0 [A1|F..\A|I!x]
+---
+>   same 1, prefix 0 FC:\, api 0 FC:\, rel 0 [A1|F..\A|I!x]
+749c749
+<   same 1, prefix 0 -, api 0 -, rel 0 [A1|F..\A|I!x|I!y]
+---
+>   same 1, prefix 0 FC:\, api 0 FC:\, rel 0 [A1|F..\A|I!x|I!y]
+751c751
+<   same 1, prefix 0 -, api 0 -, rel 0 [A1|F..\A|I!x|I!z]
+---
+>   same 1, prefix 0 FC:\, api 0 FC:\, rel 0 [A1|F..\A|I!x|I!z]
+755c755
+<   same 1, prefix 0 -, api 0 -, rel 0 [A1|F..\A\B|I!x]
+---
+>   same 1, prefix 0 FC:\, api 0 FC:\, rel 0 [A1|F..\A\B|I!x]
+765c765
+<   same 1, prefix 0 FC, api 0 FC, rel 0 [A1|F..\A]
+---
+>   same 1, prefix 0 FC:\, api 0 FC:\, rel 0 [A1|F..\A]
+791c791
+<   same 1, prefix 0 -, api 0 -, rel 0 [A1|F..\..\B|I!x]
+---
+>   same 1, prefix 0 FC:\, api 0 FC:\, rel 0 [A1|F..\..\B|I!x]
+871c871
+<   same 1, prefix 401e5 [I!x|I!y], api 401e5 [I!x|I!y], rel 0 -
+---
+>   same 1, prefix 401e5 [I!x|I!y], api 401e5 [I!x|I!y], rel 0 A1
+974c974
+< FC:\A + FC:\A|Ix: with 0 [FC:\A\C:\A|I!x], only 800401e2 -, gen 0 [FC:\A\C:\A|I!x]
+---
+> FC:\A + FC:\A|Ix: with 800401e4 -, only 800401e2 -, gen 800401e4 -
+976c976
+< FC:\A + FC:\A|Ix|Iy: with 0 [FC:\A\C:\A|I!x|I!y], only 800401e2 -, gen 0 [FC:\A\C:\A|I!x|I!y]
+---
+> FC:\A + FC:\A|Ix|Iy: with 800401e4 -, only 800401e2 -, gen 800401e4 -
+978c978
+< FC:\A + FC:\A|Ix|Iz: with 0 [FC:\A\C:\A|I!x|I!z], only 800401e2 -, gen 0 [FC:\A\C:\A|I!x|I!z]
+---
+> FC:\A + FC:\A|Ix|Iz: with 800401e4 -, only 800401e2 -, gen 800401e4 -
+980,982c980,982
+< FC:\A + FC:\B|Ix: with 0 [FC:\A\C:\B|I!x], only 800401e2 -, gen 0 [FC:\A\C:\B|I!x]
+<   same 1, prefix 0 FC, api 0 FC, rel 0 [F..\B|I!x]
+< FC:\A + FC:\A\B|Ix: with 0 [FC:\A\C:\A\B|I!x], only 800401e2 -, gen 0 [FC:\A\C:\A\B|I!x]
+---
+> FC:\A + FC:\B|Ix: with 800401e4 -, only 800401e2 -, gen 800401e4 -
+>   same 1, prefix 0 FC:\, api 0 FC:\, rel 0 [F..\B|I!x]
+> FC:\A + FC:\A\B|Ix: with 800401e4 -, only 800401e2 -, gen 800401e4 -
+992c992
+< FC:\A + FC:\A: with 0 FC:\A\C:\A, only 0 FC:\A\C:\A, gen 0 FC:\A\C:\A
+---
+> FC:\A + FC:\A: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+1004c1004
+< FC:\A + A2: with 0 -, only 0 -, gen 0 -
+---
+> FC:\A + A2: with 0 A1, only 0 A1, gen 0 A1
+1008c1008
+< FC:\A + A2|FB: with 0 FB, only 800401e2 -, gen 0 FB
+---
+> FC:\A + A2|FB: with 0 [A1|FB], only 800401e2 -, gen 0 [A1|FB]
+1275c1275
+<   same 1, prefix 0 [A1|I!x], api 0 [A1|I!x], rel 401e5 [A2|FB]
+---
+>   same 1, prefix 0 A1, api 0 A1, rel 401e5 [A2|FB]
+1278c1278
+< A2|FB + FC:\A|Ix: with 0 [A2|FB\C:\A|I!x], only 0 [A2|FB\C:\A|I!x], gen 0 [A2|FB\C:\A|I!x]
+---
+> A2|FB + FC:\A|Ix: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+1280c1280
+< A2|FB + FC:\A|Ix|Iy: with 0 [A2|FB\C:\A|I!x|I!y], only 0 [A2|FB\C:\A|I!x|I!y], gen 0 [A2|FB\C:\A|I!x|I!y]
+---
+> A2|FB + FC:\A|Ix|Iy: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+1282c1282
+< A2|FB + FC:\A|Ix|Iz: with 0 [A2|FB\C:\A|I!x|I!z], only 0 [A2|FB\C:\A|I!x|I!z], gen 0 [A2|FB\C:\A|I!x|I!z]
+---
+> A2|FB + FC:\A|Ix|Iz: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+1284c1284
+< A2|FB + FC:\B|Ix: with 0 [A2|FB\C:\B|I!x], only 0 [A2|FB\C:\B|I!x], gen 0 [A2|FB\C:\B|I!x]
+---
+> A2|FB + FC:\B|Ix: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+1286c1286
+< A2|FB + FC:\A\B|Ix: with 0 [A2|FB\C:\A\B|I!x], only 0 [A2|FB\C:\A\B|I!x], gen 0 [A2|FB\C:\A\B|I!x]
+---
+> A2|FB + FC:\A\B|Ix: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+1296c1296
+< A2|FB + FC:\A: with 0 [A2|FB\C:\A], only 0 [A2|FB\C:\A], gen 0 [A2|FB\C:\A]
+---
+> A2|FB + FC:\A: with 800401e4 -, only 800401e4 -, gen 800401e4 -
+1300c1300
+< A2|FB + F..\B|Ix: with 0 [A2|F\B|I!x], only 0 [A2|F\B|I!x], gen 0 [A2|F\B|I!x]
+---
+> A2|FB + F..\B|Ix: with 0 [A2|FB|I!x], only 0 [A2|FB|I!x], gen 0 [A2|FB|I!x]
+1308c1308
+< A2|FB + A2: with 0 A2, only 0 A2, gen 0 A2
+---
+> A2|FB + A2: with 0 A3, only 0 A3, gen 0 A3
+1312c1312
+< A2|FB + A2|FB: with 0 [A2|FB], only 0 [A2|FB], gen 0 [A2|FB]
+---
+> A2|FB + A2|FB: with 0 [A3|FB], only 0 [A3|FB], gen 0 [A3|FB]
+1349c1349
+<   same 1, prefix 401e5 [A1|I!x], api 401e5 [A1|I!x], rel 0 -
+---
+>   same 1, prefix 401e5 [A1|I!x], api 401e5 [A1|I!x], rel 0 A1
+1351c1351
+<   same 1, prefix 0 [A1|I!x|I!y], api 0 [A1|I!x|I!y], rel 401e5 [A2|FB]
+---
+>   same 1, prefix 0 A1, api 0 A1, rel 401e5 [A2|FB]

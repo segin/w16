@@ -1,0 +1,22 @@
+5,6c5,6
+<   GetObjectParam('OLE2 reserved') hr=00000001 val=00000000
+<   CHECK GetObjectParam('OLE2 reserved') -> hr=1        PASS
+---
+>   GetObjectParam('OLE2 reserved') hr=80000008 val=00000000
+>   CHECK GetObjectParam('OLE2 reserved') -> hr=1        FAIL
+57c57
+<   [B] ROT32 IsRun=00000000 GetObj=00000000 GetTime=ok
+---
+>   [B] ROT32 IsRun=00000000 GetObj=800401E3 GetTime=ok
+59c59
+<   After B exit without Revoke: IsRunning(P2_CRASH)=00000000
+---
+>   After B exit without Revoke: IsRunning(P2_CRASH)=00000001
+61c61
+<   CHECK Stale entry still reported running by ROT      PASS
+---
+>   CHECK Stale entry still reported running by ROT      FAIL
+64c64
+< SUMMARY pass=40 fail=0
+---
+> SUMMARY pass=38 fail=2

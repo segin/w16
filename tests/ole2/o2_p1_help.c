@@ -154,7 +154,6 @@ int PASCAL WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow)
     check("ReadClassStm at EOF fails & zeroes pclsid", hr != 0 && eq_guid(&cl, &CL_Null));
     pstm->lpVtbl->Release(pstm); pstm = NULL;
 
-#ifdef O2_MONIKERS   /* (part 2) */
     log_s("=== 2. OleSaveToStream & OleLoadFromStream ===\r\n");
     CreateFileMoniker("C:\\TEST.TXT", &pmk);
     pmk->lpVtbl->QueryInterface(pmk, &II_PersistStream, (LPVOID FAR*)&pps);
@@ -169,7 +168,6 @@ int PASCAL WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow)
     pmk->lpVtbl->Release(pmk);
     pstm->lpVtbl->Release(pstm); pstm = NULL;
 
-#endif
     log_s("=== 3. OpenOrCreateStream, WriteStringStream, ReadStringStream ===\r\n");
     hr = pOOCS(pstg, "STRSTM", &pstm);
     check("OpenOrCreateStream (create) -> S_OK", hr == 0 && pstm != NULL);
