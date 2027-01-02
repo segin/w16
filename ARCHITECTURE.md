@@ -4307,6 +4307,15 @@ w16's own COMPOBJ (`ole/compobj/`), after the clean-room specification of Micros
 - **Not tried**: links, in-place activation, objects of OLE 1 programs with OLE2.DLL's own waiting for DDE (CoRunModalLoop), message filters that let input through, sent calls, files and storages as a medium, Win32s's 32-bit side (PGetLrpcData 1 to 3 answer NULL).
 - **UNVERIFIED**: what a registered OLE 1 class's keys are on 3.1 beside Clsid and ProgID; memory from Win32s's W32S.386 (w16's comes from KERNEL alone).
 
+### 16.15 STORAGE.DLL, OLE 2's compound files (begun 2027-01-01)
+
+w16's own STORAGE.DLL (`ole/storage/`), after the clean-room specification of Microsoft's 2.03 and the published [MS-CFB]. **So far the parts without Windows**; the interfaces, files, locks and marshalling are to come, and nothing is installed.
+
+- **`cfb.c`, the file**: sector tables and directory through 12 cached pages, streams' data straight between the file and their owner. The order of names and the 4,096-byte cutoff are Microsoft's. Nothing in a file is believed: a chain that is broken, goes round in circles or leaves the file is STG_E_READFAULT, where Microsoft's library reads on, faults or hangs (different on purpose).
+- **A safe commit** (`cfb_begin`, `cfb_end`): the sectors of the state in the file are noted and neither written to nor used again; the sector table moves at once, everything else when it is written to; the header, written last, makes the new state the file's.
+- **`trans.c`, transactions**: a tree with changes of its own over another (a file's, or one like itself, so they nest). A stream that is written to is copied into a scratch file first, as a whole.
+- **Tests** (`make cfbtest`, in `make test`): random changes, direct and in transactions two deep, compared with a tree in memory after each; each write of a commit made the last one (the file is as before, or as after); damaged files; and the files left over read by `tests/cfbcheck.py`, which has nothing in common with w16's code. Microsoft's own files, 7 MB with a DIFAT among them, are read right.
+
 ## 17. COMMDLG
 
 w16's `COMMDLG.DLL` (`shell/commdlg/`, `build/dos/COMMDLG.DLL`, installed as `SYSTEM\COMMDLG.DLL` by `make install-tree`) is a drop-in replacement for Windows 3.1's common dialog library: copied over the original in a scratch copy of the reference install, its dialogs are meant to look and behave as the original's for every program (Notepad, Write, Paintbrush, Cardfile, Program Manager's Browse, Control Panel, ...). Windows 3.x only: w16 builds no Windows 2.x COMMDLG (the user's decision: 2.x builds are Program Manager's alone). Everything here was observed black-box on the reference 3.1 with the probe CD1 (`tests/apps/cd1.c`: calls each function with the flags and values of a script line and logs the returned structure, the hook's messages and which window procedures the dialog's controls have) driven by SNAP; the original's dialog templates, strings and bitmaps were read as data (`tools/nedlg.py`, a resource listing). Nothing was disassembled.

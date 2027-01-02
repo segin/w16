@@ -3460,7 +3460,7 @@ cpucheck: $(CPU286:%=$(DOS)/%)
 ifneq ($(wildcard .tools/sdl12/lib),)
 test: export LD_LIBRARY_PATH := $(CURDIR)/.tools/sdl12/lib$(if $(LD_LIBRARY_PATH),:$(LD_LIBRARY_PATH))
 endif
-test: dos fonts grpcheck cpucheck minetest termtest $(B)/host/pwtest $(B)/hlpdump $(B)/host/ttfxtest $(B)/host/ttfbctest $(B)/host/ttvhost
+test: dos fonts grpcheck cpucheck minetest termtest cfbtest $(B)/host/pwtest $(B)/hlpdump $(B)/host/ttfxtest $(B)/host/ttfbctest $(B)/host/ttvhost
 	python3 tests/scripts/ss/pwtest.py $(B)/host/pwtest
 	$(B)/host/ttfxtest tests/fixtures/fonts/LiberationSans-Regular.ttf
 	$(B)/host/ttfbctest
@@ -6860,6 +6860,17 @@ $(DOS)/OLESVR.DLL: $(OSVOBJS) $(B)/olesvr/olesvr.res ole/olesvr/olesvr.lnk tools
 	    file { $(OSVOBJS) }
 	python3 tools/nemark.py $@ 3.10
 
+# The parts of w16's STORAGE.DLL without Windows (ole/storage/; ARCHITECTURE.md
+# 16.15), tested on the host: random changes, commits cut off, damaged files
+$(B)/tests/cfbtest: tests/cfbtest.c ole/storage/cfb.c ole/storage/trans.c ole/storage/cfb.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -DCFB_HOST -O2 -Wall -Wno-format-truncation -o $@ tests/cfbtest.c ole/storage/cfb.c ole/storage/trans.c
+cfbtest: $(B)/tests/cfbtest
+	@mkdir -p $(B)/tests/cfb
+	@for i in 1 2 3 4 5 6 7 8; do $< random $$i 1500 $(B)/tests/cfb/r$$i.stg && $< crash $$i || exit 1; done
+	@python3 tests/cfbcheck.py -l $(B)/tests/cfb/r*.stg
+	@for i in 1 2 3; do $< damage $(B)/tests/cfb/r$$i.stg $$i 1000 || exit 1; done
+.PHONY: cfbtest
 # COMPOBJ.DLL: w16's component object model library (ole/compobj/); large model,
 # SS != DS. Not installed: not tried with real programs yet
 COMOBJS   := $(addprefix $(B)/compobj/, entry.o malloc.o coll.o guid.o task.o reg.o class.o remote.o lrpc.o desc.o)
