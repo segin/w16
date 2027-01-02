@@ -2462,6 +2462,7 @@ int vxd_v86_int_hooks(struct cregs *r, int vec)
 {
     struct v86hook *h;
     struct client_regs *c, outer;
+    struct cregs *held;
     struct svcregs s;
     int done = 0;
     for (h = v86hooks; h && h->vec != (u32)vec; h = h->next)
@@ -2470,6 +2471,13 @@ int vxd_v86_int_hooks(struct cregs *r, int vec)
     c = cur_vm->client;
     outer = *c;
     client_fill(c, r);
+    /* The VM's registers are in the client's until the procedures are done:
+     * an interrupt simulated into *r meanwhile would be lost when they are
+     * stored, and stay in service for ever. (IFSMGR's INT 2Ah hook, which
+     * DOS calls all the time while it waits for a key: a timer tick went,
+     * and after it the DOS box got no key and hardly any time.) The trap's
+     * end delivers it. */
+    held = vmm_hold_delivery(NULL);
     for (; h && !done; h = h->next) {
         if (h->vec != (u32)vec) continue;
         memset(&s, 0, sizeof(s));
@@ -2479,6 +2487,7 @@ int vxd_v86_int_hooks(struct cregs *r, int vec)
         vmm_call_proc(h->proc, &s);
         done = !(s.eflags & EFL_CF);
     }
+    vmm_hold_delivery(held);
     client_store(r, c);
     *c = outer;
     vxd_exec_mode();
