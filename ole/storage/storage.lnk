@@ -1,0 +1,28 @@
+# wlink directives for STORAGE.DLL (ole/storage/; ARCHITECTURE.md 16.15).
+# Ordinals and names are those of Microsoft's 2.03.
+format windows dll
+option modname=STORAGE
+option description 'w16 compound file library'
+option start=stg_libentry
+option quiet
+option map
+segment type code loadoncall moveable discardable
+segment ENTRY_TEXT fixed preload
+segment type data moveable preload
+library windows.lib
+import COGETMALLOC COMPOBJ.4
+import COMARSHALINTERFACE COMPOBJ.8
+import COUNMARSHALINTERFACE COMPOBJ.9
+import CORELEASEMARSHALDATA COMPOBJ.16
+import COFILETIMETODOSDATETIME COMPOBJ.30
+import CODOSDATETIMETOFILETIME COMPOBJ.31
+import COCREATESTANDARDMALLOC COMPOBJ.71
+export STGCREATEDOCFILE.1
+export STGCREATEDOCFILEONILOCKBYTES.2
+export STGOPENSTORAGE.3
+export STGOPENSTORAGEONILOCKBYTES.4
+export STGISSTORAGEFILE.5
+export STGISSTORAGEILOCKBYTES.6
+export STGSETTIMES.7
+export WEP.8 resident
+export DLLGETCLASSOBJECT.103

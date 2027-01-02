@@ -58,6 +58,7 @@ struct io {
     HR (*resize)(struct io FAR *, u32 size);
     HR (*size)(struct io FAR *, u32 FAR *size);
     HR (*flush)(struct io FAR *);
+    u8 grows;                       /* a write at its end makes it longer */
 };
 
 /** What is known of an element. */
@@ -97,9 +98,10 @@ struct page {
     u32 sec, used;
     u8  dirty, buf[SECT];
 };
-/** A chain of sectors, and where in it one was last. */
+/** A chain of sectors, and where in it one was last; mark, msec: where it was
+ * made longer last, as what comes next is written there. */
 struct chain {
-    u32 start, index, sec;
+    u32 start, index, sec, mark, msec;
 };
 struct cfb {
     struct store s;
@@ -153,5 +155,10 @@ void mem_free(void FAR *p);
 void time_now(u32 FAR *t);          /* a FILETIME */
 void fcopy(void FAR *d, const void FAR *s, unsigned n);
 void fzero(void FAR *d, unsigned n);
+#ifdef CFB_HOST
+#define far_add(p, n) ((u8 *)(p) + (n))
+#else
+u8 FAR *far_add(void FAR *p, u32 n);    /* across segments: selectors 8 apart */
+#endif
 
 #endif

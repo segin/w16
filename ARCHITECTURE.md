@@ -4307,14 +4307,20 @@ w16's own COMPOBJ (`ole/compobj/`), after the clean-room specification of Micros
 - **Not tried**: links, in-place activation, objects of OLE 1 programs with OLE2.DLL's own waiting for DDE (CoRunModalLoop), message filters that let input through, sent calls, files and storages as a medium, Win32s's 32-bit side (PGetLrpcData 1 to 3 answer NULL).
 - **UNVERIFIED**: what a registered OLE 1 class's keys are on 3.1 beside Clsid and ProgID; memory from Win32s's W32S.386 (w16's comes from KERNEL alone).
 
-### 16.15 STORAGE.DLL, OLE 2's compound files (begun 2027-01-01)
+### 16.15 STORAGE.DLL, OLE 2's compound files (2027-01-02)
 
-w16's own STORAGE.DLL (`ole/storage/`), after the clean-room specification of Microsoft's 2.03 and the published [MS-CFB]. **So far the parts without Windows**; the interfaces, files, locks and marshalling are to come, and nothing is installed.
+w16's own STORAGE.DLL (`ole/storage/`), after the clean-room specification of Microsoft's 2.03 and the published [MS-CFB]. Ordinals and names are Microsoft's. **Built (`make storage`), not installed**, as COMPOBJ.DLL (16.14): no published OLE 2 program has been tried with it yet.
 
 - **`cfb.c`, the file**: sector tables and directory through 12 cached pages, streams' data straight between the file and their owner. The order of names and the 4,096-byte cutoff are Microsoft's. Nothing in a file is believed: a chain that is broken, goes round in circles or leaves the file is STG_E_READFAULT, where Microsoft's library reads on, faults or hangs (different on purpose).
 - **A safe commit** (`cfb_begin`, `cfb_end`): the sectors of the state in the file are noted and neither written to nor used again; the sector table moves at once, everything else when it is written to; the header, written last, makes the new state the file's.
 - **`trans.c`, transactions**: a tree with changes of its own over another (a file's, or one like itself, so they nest). A stream that is written to is copied into a scratch file first, as a whole.
+- **`file.c`, what it is on**: a file of DOS's, somebody's ILockBytes, or memory that becomes a temporary file (`~DFTxxxx.TMP`) past 60 KB. A file handle is good in one task only, so each task has its own and every access takes the running one's; a task without references left gives its own up at once, as the next task can get the same handle. The sharing locks are where Microsoft's library looks for them (7FFFFF80h and up), so programs with either see each other.
+- **`docfile.c`, `node.c`, `storage.c`, `stream.c`**: the functions and interfaces. All objects are in shared memory. Who opens a file transacted and lets others write works on a copy of it; the commit puts the whole state back, and counts the header's counter up (STGC_ONLYIFCURRENT).
+- **`marshal.c`**: another task gets the same object. A packet has the address of a ticket in shared memory; COMPOBJ.DLL's CoUnmarshalInterface has a packet that is good for one given back itself, and so has the one of the ILockBytes in it: the ticket knows, and it is not given back twice.
+- **Different on purpose**: damaged files (above); a file that another program has open is STG_E_SHAREVIOLATION where Microsoft's gives 80030000h.
 - **Tests** (`make cfbtest`, in `make test`): random changes, direct and in transactions two deep, compared with a tree in memory after each; each write of a commit made the last one (the file is as before, or as after); damaged files; and the files left over read by `tests/cfbcheck.py`, which has nothing in common with w16's code. Microsoft's own files, 7 MB with a DIFAT among them, are read right.
+- **Against Microsoft's** (`tests/ole2/storage.sh`, boot-test case `storage`): every combination of modes, names, streams, enumerators, transactions, an ILockBytes of the program's own, locks seen from another program, objects passed to one: the same answers. Microsoft's library reads w16's files as w16's does. The container and the server of 16.14 run through OLE2.DLL with w16's COMPOBJ.DLL and STORAGE.DLL both as with Microsoft's. Appending to a long stream takes as long as with Microsoft's.
+- **Not tried**: published programs, Standard mode, network drives, little memory. Not there: a look whether the floppy disk has been changed. When the disk is full in the middle of an inner transaction's commit, the outer one can have a part of it.
 
 ## 17. COMMDLG
 

@@ -6860,6 +6860,23 @@ $(DOS)/OLESVR.DLL: $(OSVOBJS) $(B)/olesvr/olesvr.res ole/olesvr/olesvr.lnk tools
 	    file { $(OSVOBJS) }
 	python3 tools/nemark.py $@ 3.10
 
+# STORAGE.DLL: w16's compound file library (ole/storage/); large model, 286
+STGOBJS   := $(addprefix $(B)/storage/, entry.o cfb.o trans.o file.o docfile.o node.o storage.o stream.o marshal.o)
+storage: $(DOS)/STORAGE.DLL
+dos: $(DOS)/STORAGE.DLL
+.PHONY: storage
+$(B)/storage/%.o: ole/storage/%.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(B)/storage/%.o: ole/storage/%.c ole/storage/stg.h ole/storage/cfb.h
+	@mkdir -p $(@D)
+	$(WCC) $(subst OLESVR_TEXT,STORAGE_TEXT,$(OSVCFLAGS)) -ecc -fo=$@ $<
+$(DOS)/STORAGE.DLL: $(STGOBJS) $(B)/gdi/i4.o ole/storage/storage.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @ole/storage/storage.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/storage/storage.map file { $(STGOBJS) $(B)/gdi/i4.o }
+	python3 tools/nemark.py $@ 3.10
+
 # The parts of w16's STORAGE.DLL without Windows (ole/storage/; ARCHITECTURE.md
 # 16.15), tested on the host: random changes, commits cut off, damaged files
 $(B)/tests/cfbtest: tests/cfbtest.c ole/storage/cfb.c ole/storage/trans.c ole/storage/cfb.h

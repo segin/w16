@@ -144,7 +144,8 @@ shell/reversi/          reversi
 tests/reversitest.c     reversi
 shell/winmine/          winmine
 shell/terminal/         terminal
-ole/compobj/            compobj
+ole/compobj/            compobj storage
+ole/storage/            storage
 tests/termtest.c        terminal
 tests/termpeer.py       terminal
 tests/scripts/qemu/terminal.txt terminal

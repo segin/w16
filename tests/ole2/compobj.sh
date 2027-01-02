@@ -22,6 +22,7 @@ make -s -C "$root" build/dos/COMPOBJ.DLL > /dev/null || exit 1
 mkdir -p "$out/exe"; cd "$out/exe" || exit 1
 for f in "$root"/tests/ole2/*.c; do
     n=$(basename "$f" .c)
+    case $n in stg_*) continue ;; esac      # (storage.sh's)
     case $n in
     *_ps) wcl -zq -ml -bd -zu -zw -bt=windows -l=windows_dll "$f" compobj.lib storage.lib ;;
     *) wcl -zq -ml -zw -k16384 -bt=windows -l=windows "$f" compobj.lib storage.lib ole2.lib shell.lib toolhelp.lib ;;

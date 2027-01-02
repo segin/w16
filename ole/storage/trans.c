@@ -257,7 +257,7 @@ static HR take(struct trans FAR *t, struct ent FAR *k, u32 keep)
     if (k->own)
         return OK;
     c.start = CHAIN_END;
-    c.index = 0;
+    c.index = c.mark = 0;
     c.sec = NONE;
     if (keep > k->i.size)
         keep = k->i.size;

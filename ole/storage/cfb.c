@@ -40,6 +40,13 @@ static int same(const u8 FAR *a, const u8 FAR *b, int n)
 /** @brief Bytes to the file, which grows for them. */
 static HR put(struct cfb FAR *c, u32 at, const void FAR *buf, u32 n)
 {
+    if (at + n > c->iosize && c->io->grows && at <= c->iosize) {
+        /* (DOS goes through a file's clusters from the first for each step
+         * back: no longer size first, and then back to write) */
+        TRY(c->io->write(c->io, at, buf, n));
+        c->iosize = at + n;
+        return OK;
+    }
     if (at + n > c->iosize) {
         u32 to = (at + n + SECT - 1) & ~(u32)(SECT - 1);
         TRY(c->io->resize(c->io, to));
@@ -279,8 +286,13 @@ static HR chain_at(struct cfb FAR *c, struct chain FAR *h, u32 index, u32 FAR *o
 {
     u32 s, i;
     if (h->sec == NONE || h->index > index) {
-        h->index = 0;
-        h->sec = h->start;
+        if (h->mark && h->mark <= index) {
+            h->index = h->mark;
+            h->sec = h->msec;
+        } else {
+            h->index = 0;
+            h->sec = h->start;
+        }
     }
     s = h->sec;
     i = h->index;
@@ -357,6 +369,7 @@ static HR chain_own(struct cfb FAR *c, struct chain FAR *h, u32 index, int keep,
     if (s == CHAIN_END)
         return E_READFAULT;
     if (is_old(c, s)) {
+        h->mark = 0;
         if (index)
             TRY(chain_at(c, h, index - 1, &prev));
         TRY(fat_get(c, s, &next));
@@ -442,11 +455,7 @@ HR cfb_rw(struct cfb FAR *c, struct chain FAR *h, u32 at, void FAR *buf, u32 n, 
             TRY(fetch(c, POS(s) + at % SECT, p, run));
         at += run;
         n -= run;
-#ifdef CFB_HOST
-        p += run;
-#else
-        p = (u8 FAR *)((u8 _huge *)p + run);
-#endif
+        p = far_add(p, run);
     }
     return OK;
 }
@@ -472,6 +481,13 @@ HR cfb_length(struct cfb FAR *c, struct chain FAR *h, u32 from, u32 to, u32 clea
     if (to > 0x7FFF0000uL)
         return E_FULL;
     if (b > a) {
+        if (a) {
+            TRY(chain_at(c, h, a - 1, &s));
+            if (s == CHAIN_END)
+                return E_READFAULT;
+            h->mark = a - 1;
+            h->msec = s;
+        }
         for (i = a; i < b; i++) {
             HR e = chain_add(c, h, i, &s);
             if (BAD(e)) {                   /* as it was */
@@ -481,6 +497,7 @@ HR cfb_length(struct cfb FAR *c, struct chain FAR *h, u32 from, u32 to, u32 clea
             }
         }
     } else if (b < a) {
+        h->mark = 0;
         if (!b) {
             s = h->start;
             h->start = CHAIN_END;
@@ -1161,7 +1178,7 @@ static HR c_where(struct cfb FAR *c, eid e, struct chain FAR *h, u32 FAR *size)
         return E_FUNCTION;
     h->start = rd32(p + D_START);
     h->sec = NONE;
-    h->index = 0;
+    h->index = h->mark = 0;
     *size = rd32(p + D_SIZE);
     return OK;
 }
@@ -1203,6 +1220,8 @@ static HR stream_length(struct store FAR *s, eid e, u32 to, u32 clear)
     TRY(c_where(c, e, &h, &size));
     if (size == to)
         return OK;
+    if (size >= CUTOFF)
+        h = *c_last(c, &h);                 /* (to add to a long one without a walk) */
     c->last.start = NONE;
     start = size ? h.start : CHAIN_END;
     if (size < CUTOFF && to < CUTOFF)
@@ -1211,6 +1230,8 @@ static HR stream_length(struct store FAR *s, eid e, u32 to, u32 clear)
         h.start = start;
         TRY(cfb_length(c, &h, size, to, clear));
         start = h.start;
+        if (to)
+            c->last = h;
     } else {
         /* from the one kind to the other: through memory, as much as stays */
         u32 keep = size < to ? size : to;
@@ -1223,7 +1244,7 @@ static HR stream_length(struct store FAR *s, eid e, u32 to, u32 clear)
             u32 m = CHAIN_END;
             n.start = CHAIN_END;
             n.sec = NONE;
-            n.index = 0;
+            n.index = n.mark = 0;
             if (to >= CUTOFF) {
                 r = cfb_length(c, &n, 0, to, clear);
                 if (!BAD(r) && keep)
@@ -1410,6 +1431,7 @@ static HR load(struct cfb FAR *c)
         c->fat0[i] = rd32(b + 0x4C + i * 4);
     mem_free(b);
     c->dir.sec = c->mini.sec = c->root.sec = NONE;
+    c->dir.mark = c->mini.mark = c->root.mark = 0;
     c->last.start = NONE;
     c->hint = c->minihint = 0;
     c->dirhint = 1;
@@ -1604,14 +1626,15 @@ HR cfb_end(struct cfb FAR *c, int hard)
     if (hard)
         TRY(c->io->flush(c->io));
     TRY(header_out(c));
-    if (hard)
-        TRY(c->io->flush(c->io));
-    /* done: the sectors that were kept are free, where nothing has them now */
+    /* Done: nothing that fails now changes that. The sectors that were kept are free, where nothing has them now */
     pages_drop(c);
     old_drop(c);
     c->hint = 0;
     c->changed = 0;
-    return trim(c);
+    if (hard)
+        c->io->flush(c->io);
+    trim(c);
+    return OK;
 }
 
 HR cfb_abort(struct cfb FAR *c)

@@ -44,6 +44,7 @@ static HR m_write(struct io *o, u32 at, const void *b, u32 n)
     struct mio *m = (struct mio *)o;
     if (m->limit >= 0 && m->writes >= m->limit) return E_FULL;
     m->writes++;
+    if (at + n > m->n && o->grows && at <= m->n) { long w = m->limit; HR h; m->limit = -1; h = m_resize(o, at + n); m->limit = w; if (BAD(h)) return h; }
     if (at + n > m->n) { printf("write past the end\n"); exit(1); }
     memcpy(m->d + at, b, n);
     return OK;
@@ -160,7 +161,7 @@ static int random_test(unsigned seed, long steps, const char *file)
 {
     struct mio m, sm, sm2; struct cfb *c = malloc(sizeof *c), *sc = malloc(sizeof *c), *sc2 = malloc(sizeof *c);
     struct mod *now = calloc(1, sizeof *now), *w, *w2; struct trans t, t2; int i, n, round = 0; eid e; FILE *f; u32 biggest = 0;
-    srand(seed); mio_init(&m); CHECK(cfb_create(c, &m.io) == OK); CHECK(cfb_flush(c, 1) == OK); now->d = malloc(1);
+    srand(seed); mio_init(&m); m.io.grows = seed & 1; CHECK(cfb_create(c, &m.io) == OK); CHECK(cfb_flush(c, 1) == OK); now->d = malloc(1);
     while (step < steps) {
         switch (round++ % 3) {
         case 0:                                 /* direct, and read again */
@@ -203,7 +204,7 @@ static int crash_test(unsigned seed)
 {
     struct mio m, sm; struct cfb *c = malloc(sizeof *c), *sc = malloc(sizeof *c); struct mod *before = calloc(1, sizeof *before), *after; struct trans t;
     int n, k; long writes, olds = 0, news = 0; u8 *img; u32 len;
-    srand(seed); mio_init(&m); CHECK(cfb_create(c, &m.io) == OK); before->d = malloc(1);
+    srand(seed); mio_init(&m); m.io.grows = seed & 1; CHECK(cfb_create(c, &m.io) == OK); before->d = malloc(1);
     for (n = 0; n < 150; n++) change(&c->s, 0, before, 0);
     CHECK(cfb_flush(c, 1) == OK); cfb_close(c);
     img = malloc(m.n); len = m.n; memcpy(img, m.d, len);
