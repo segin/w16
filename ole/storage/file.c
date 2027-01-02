@@ -19,6 +19,11 @@
 #define L_SLOTS     0x7FFFFF93uL        /* four rows of 20: reads, writes, denies either */
 #define ROW         20
 
+/**
+ * @brief Changes one of DOS's errors into a result.
+ * @param e the error
+ * @return STG_E_ with the error's number; E_ACCESS for 0 and -1
+ */
 HR dos_error(WORD e)
 {
     if (!e || e == (WORD)-1)
@@ -26,7 +31,14 @@ HR dos_error(WORD e)
     return 0x80030000uL | e;
 }
 
-/** @brief The running task's way to the file, made when it has none yet. */
+/**
+ * @brief Finds the running task's way to the file. A task that has none gets a
+ * file handle of its own, as handles are good in one task only.
+ * @param f the file, not one in memory
+ * @param out receives the way
+ * @return OK, E_HANDLE when the task has not been given the ILockBytes,
+ *         E_MEMORY, or DOS's error
+ */
 static HR use_get(struct file FAR *f, struct use FAR * FAR *out)
 {
     struct use FAR *u;
@@ -54,7 +66,11 @@ static HR use_get(struct file FAR *f, struct use FAR * FAR *out)
     return OK;
 }
 
-/** @brief Tasks that are no more take their handles with them. */
+/**
+ * @brief Forgets the ways of tasks that have ended. Their handles went with
+ * them.
+ * @param f the file
+ */
 static void prune(struct file FAR *f)
 {
     struct use FAR * FAR *p, FAR *u;
@@ -66,6 +82,14 @@ static void prune(struct file FAR *f)
             p = &u->next;
 }
 
+/**
+ * @brief Lets the running task use the file, too. Called when it gets an object
+ * from another task.
+ * @param f the file
+ * @param lb the task's own pointer to the ILockBytes the file is on, counted
+ *         here; not looked at for other files
+ * @return OK, E_MEMORY, or DOS's error
+ */
 HR file_here(struct file FAR *f, LB FAR *lb)
 {
     struct use FAR *u;
@@ -88,6 +112,11 @@ HR file_here(struct file FAR *f, LB FAR *lb)
     return OK;
 }
 
+/**
+ * @brief The running task's pointer to the ILockBytes a file is on.
+ * @param f the file
+ * @return the ILockBytes, not counted for the caller, or 0 when it is on none
+ */
 LB FAR *file_lock_bytes(struct file FAR *f)
 {
     struct use FAR *u;
@@ -96,7 +125,13 @@ LB FAR *file_lock_bytes(struct file FAR *f)
 
 /* ---- as cfb.c wants it ---- */
 
-/** @brief Memory becomes a file, or longer. */
+/**
+ * @brief Gives a file in memory more room. When it grows too large for memory,
+ * it becomes a temporary file on the disk.
+ * @param f the file
+ * @param n the bytes it must have room for
+ * @return OK, E_FULL, E_MEMORY, or DOS's error
+ */
 static HR memory_size(struct file FAR *f, u32 n)
 {
     u8 FAR *p;
@@ -144,6 +179,15 @@ static HR memory_size(struct file FAR *f, u32 n)
     return OK;
 }
 
+/**
+ * @brief The io's read, for all three kinds of files.
+ * @param o the file
+ * @param at the place in it
+ * @param buf receives the bytes
+ * @param n how many are wanted
+ * @param got receives how many there were
+ * @return OK, also at the end, or an error
+ */
 static HR f_read(struct io FAR *o, u32 at, void FAR *buf, u32 n, u32 FAR *got)
 {
     struct file FAR *f = (struct file FAR *)o;
@@ -174,6 +218,15 @@ static HR f_read(struct io FAR *o, u32 at, void FAR *buf, u32 n, u32 FAR *got)
     return OK;
 }
 
+/**
+ * @brief The io's write, for all three kinds of files. In memory there must be
+ * room already.
+ * @param o the file
+ * @param at the place in it
+ * @param buf the bytes
+ * @param n how many
+ * @return OK, E_FULL, E_WRITEFAULT, or another error
+ */
 static HR f_write(struct io FAR *o, u32 at, const void FAR *buf, u32 n)
 {
     struct file FAR *f = (struct file FAR *)o;
@@ -198,6 +251,13 @@ static HR f_write(struct io FAR *o, u32 at, const void FAR *buf, u32 n)
     return k == (UINT)n ? OK : k == (UINT)HFILE_ERROR ? E_WRITEFAULT : E_FULL;
 }
 
+/**
+ * @brief The io's size. For an ILockBytes it is found out here as well whether
+ * it can be locked.
+ * @param o the file
+ * @param size receives its length
+ * @return OK or an error
+ */
 static HR f_size(struct io FAR *o, u32 FAR *size)
 {
     struct file FAR *f = (struct file FAR *)o;
@@ -222,6 +282,12 @@ static HR f_size(struct io FAR *o, u32 FAR *size)
     return *size == 0xFFFFFFFFuL ? E_READFAULT : OK;
 }
 
+/**
+ * @brief The io's resize: makes the file longer or shorter.
+ * @param o the file
+ * @param n the length it is to have
+ * @return OK, E_FULL when the disk is, or another error
+ */
 static HR f_resize(struct io FAR *o, u32 n)
 {
     struct file FAR *f = (struct file FAR *)o;
@@ -249,6 +315,12 @@ static HR f_resize(struct io FAR *o, u32 n)
     return now == n ? OK : E_FULL;
 }
 
+/**
+ * @brief The io's flush: has what DOS or the ILockBytes keeps in memory
+ * written. Temporary files need none.
+ * @param o the file
+ * @return OK or an error
+ */
 static HR f_flush(struct io FAR *o)
 {
     struct file FAR *f = (struct file FAR *)o;
@@ -265,6 +337,11 @@ static HR f_flush(struct io FAR *o)
     return OK;
 }
 
+/**
+ * @brief Makes a file's structure, with nothing opened yet.
+ * @param kind F_MEMORY, F_PATH or F_LB
+ * @return the structure, or 0 when there is no memory
+ */
 static struct file FAR *file_new(int kind)
 {
     struct file FAR *f = (struct file FAR *)mem_get(sizeof *f);
@@ -281,6 +358,11 @@ static struct file FAR *file_new(int kind)
     return f;
 }
 
+/**
+ * @brief Makes an empty file in memory.
+ * @param out receives the file, or 0
+ * @return OK or E_MEMORY
+ */
 HR file_memory(struct file FAR * FAR *out)
 {
     struct file FAR *f = file_new(F_MEMORY);
@@ -296,6 +378,12 @@ HR file_memory(struct file FAR * FAR *out)
     return f ? OK : E_MEMORY;
 }
 
+/**
+ * @brief Makes a file of somebody's ILockBytes.
+ * @param lb the ILockBytes, counted here
+ * @param out receives the file
+ * @return OK, E_MEMORY, or the ILockBytes' error
+ */
 HR file_lb(LB FAR *lb, struct file FAR * FAR *out)
 {
     struct file FAR *f = file_new(F_LB);
@@ -316,8 +404,12 @@ HR file_lb(LB FAR *lb, struct file FAR * FAR *out)
     return OK;
 }
 
-/** @brief How DOS is to open a file: others' access is left to the locks, but
- * for a reader who wants no writers. */
+/**
+ * @brief Tells how DOS is to open a file. What others may do is left to the
+ * library's locks, but for a reader who wants no writers.
+ * @param mode how the compound file is opened, STGM_
+ * @return OpenFile's flags
+ */
 static WORD open_flags(u32 mode)
 {
     WORD how = mode & M_ACCESS ? OF_READWRITE : OF_READ;
@@ -325,9 +417,14 @@ static WORD open_flags(u32 mode)
 }
 
 /**
- * @brief A file of DOS's opened for a compound file.
- * @param create 1 made if it is not there: OK then, E_EXISTS with the file open
- *               when it was
+ * @brief Opens a file of DOS's for a compound file.
+ * @param name its name; without a path it is looked for as OpenFile does, but
+ *         when it is to be made in the current directory only
+ * @param mode how the compound file is opened, STGM_
+ * @param create 1 to make the file when it is not there, else 0
+ * @param out receives the file
+ * @return OK, E_EXISTS with the file open when create was 1 and it was there
+ *         already, E_NAME for a device, E_MEMORY, or DOS's error
  */
 HR file_open(const char FAR *name, u32 mode, int create, struct file FAR * FAR *out)
 {
@@ -388,7 +485,12 @@ HR file_open(const char FAR *name, u32 mode, int create, struct file FAR * FAR *
     return create == 1 ? E_EXISTS : OK;
 }
 
-/** @brief A file with a name of nobody's choice. */
+/**
+ * @brief Makes a file with a temporary name.
+ * @param mode how the compound file is opened, STGM_
+ * @param out receives the file
+ * @return OK, E_ACCESS when there is no name to be had, or file_open's error
+ */
 HR file_temp(u32 mode, struct file FAR * FAR *out)
 {
     char path[144];
@@ -399,7 +501,11 @@ HR file_temp(u32 mode, struct file FAR * FAR *out)
     return h == E_EXISTS ? OK : h;
 }
 
-/** @brief The running task's handle goes; with the last one, the file. */
+/**
+ * @brief The running task does not use the file any more: its handle is closed,
+ * or its ILockBytes released.
+ * @param f the file
+ */
 void file_gone(struct file FAR *f)
 {
     struct use FAR * FAR *p, FAR *u;
@@ -417,11 +523,14 @@ void file_gone(struct file FAR *f)
 }
 
 /**
- * @brief The running task has n references more to objects of the file's.
- *
- * Without any it does not use the file any more, and what it used is given up
- * at once: a task that ends says nothing, and the next one can have its handle,
- * but not what was its own.
+ * @brief Counts the references the running task has to objects in the file.
+ * Without any it does not use the file any more, and its way to it is given up
+ * at once: a task that ends says nothing, and the next one can have the same
+ * task handle, but not the file handle. The way of the one who opened the file
+ * stays, as the locks are on it.
+ * @param f the file
+ * @param n how many references more, or less when negative; 0 only looks
+ *         whether there are any
  */
 void file_ref(struct file FAR *f, int n)
 {
@@ -436,6 +545,15 @@ void file_ref(struct file FAR *f, int n)
         }
 }
 
+/**
+ * @brief Locks bytes of the file, or unlocks them.
+ * @param f the file
+ * @param at the place of the first
+ * @param n how many
+ * @param on 1 to lock, 0 to unlock
+ * @return OK, E_NOSHARE when there is no SHARE, E_LOCKED or another error when
+ *         somebody else has them
+ */
 static HR lock(struct file FAR *f, u32 at, u32 n, int on)
 {
     struct use FAR *u;
@@ -450,8 +568,13 @@ static HR lock(struct file FAR *f, u32 at, u32 n, int on)
 }
 
 /**
- * @brief An opener's place among the others: nobody may have what it denies,
- *        nor deny what it wants.
+ * @brief Finds an opener its place among the others who have the file open:
+ * nobody may have what it denies, nor deny what it wants. Its place is noted in
+ * locks until file_close.
+ * @param f the file
+ * @param mode how the compound file is opened, STGM_
+ * @return OK, E_LOCKED when it cannot be, E_TOOMANY when there are 20 already,
+ *         or another error
  */
 HR file_access(struct file FAR *f, u32 mode)
 {
@@ -513,12 +636,23 @@ HR file_access(struct file FAR *f, u32 mode)
     return h;
 }
 
-/** @brief While a commit writes, nobody begins to read with priority, or does. */
+/**
+ * @brief Keeps others from beginning to read with priority while a commit
+ * writes. It cannot be had while somebody does.
+ * @param f the file
+ * @param on 1 before the commit, 0 after it
+ * @return OK or the error of locking
+ */
 HR file_commit_lock(struct file FAR *f, int on)
 {
     return f->locks ? lock(f, L_COMMIT, 17, on) : OK;
 }
 
+/**
+ * @brief Closes a file for all tasks, gives its locks back, and deletes it when
+ * it is a temporary one.
+ * @param f the file, not usable afterwards, or 0
+ */
 void file_close(struct file FAR *f)
 {
     struct use FAR *u;
@@ -543,6 +677,13 @@ void file_close(struct file FAR *f)
     mem_free(f);
 }
 
+/**
+ * @brief Copies a whole file into another, which has the same length
+ * afterwards.
+ * @param from the one
+ * @param to the other
+ * @return OK, E_MEMORY, or the error of reading or writing
+ */
 HR file_copy(struct file FAR *from, struct file FAR *to)
 {
     u32 n, at, k, got;

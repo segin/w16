@@ -35,7 +35,11 @@ typedef struct OIDTAB {                 /* as OLE2THK.DLL sees it */
 static OIDTAB FAR *oids;
 static WORD uses;
 
-/** @brief The table, in shared memory, from the first CoInitialize on. */
+/**
+ * @brief Makes the table of all objects that can be reached from other tasks,
+ * in shared memory, if it is not there.
+ * @return TRUE, or FALSE when there is no memory
+ */
 BOOL oids_make(void)
 {
     if (oids && COMEMCTXOF(oids) == CTX_SHARED)
@@ -48,13 +52,21 @@ BOOL oids_make(void)
     return TRUE;
 }
 
-/** @brief COMPOBJ.106. */
+/**
+ * @brief COMPOBJ.106, gives OLE2THK.DLL what it shares with this library.
+ * @param what 0 for the table of objects; 1 to 3 are Win32s's own
+ * @return the table, or NULL
+ */
 void FAR *API PGETLRPCDATA(WORD what)
 {
     return what ? NULL : oids;          /* (1 to 3 are Win32s's) */
 }
 
-/** @brief An object's entry, NULL when it is not there any more. */
+/**
+ * @brief Finds an object in the table. One whose task has ended is taken out.
+ * @param oid the object's number
+ * @return its entry, or NULL when it is not there any more
+ */
 static OIDENT FAR *oid_entry(DWORD oid)
 {
     WORD i = LOWORD(oid);
@@ -68,7 +80,15 @@ static OIDENT FAR *oid_entry(DWORD oid)
     return NULL;
 }
 
-/** @brief COMPOBJ.83. @param oid receives 0 when the stub has one already */
+/**
+ * @brief COMPOBJ.83, gives an object of the running task's a number, by which
+ * other tasks reach it.
+ * @param stub the object's stub manager
+ * @param oid receives the number; 0 when the stub manager has one already, or
+ *         after an error
+ * @return S_OK, or E_OUTOFMEMORY when the table is full or the task has no
+ *         window
+ */
 HRES API REMALLOCOID(void FAR *stub, DWORD FAR *oid)
 {
     HWND w = LRPCGETTHREADWINDOW();
@@ -93,7 +113,12 @@ HRES API REMALLOCOID(void FAR *stub, DWORD FAR *oid)
     return S_OK;
 }
 
-/** @brief COMPOBJ.84: the object is gone; those who use it are told. */
+/**
+ * @brief COMPOBJ.84, takes an object's number away. All tasks that use the
+ * object are told.
+ * @param oid the number
+ * @return S_OK, or CO_E_OBJNOTREG when there is no such object
+ */
 HRES API REMFREEOID(DWORD oid)
 {
     WORD i = LOWORD(oid);
@@ -104,13 +129,23 @@ HRES API REMFREEOID(DWORD oid)
     return S_OK;
 }
 
-/** @brief Is it an object of the current task? */
+/**
+ * @brief Is an object one of the running task's?
+ * @param e its entry in the table
+ * @return TRUE when it is
+ */
 static BOOL is_mine(OIDENT FAR *e)
 {
     return (HTASK)HIWORD(e->server) == GetCurrentTask();
 }
 
-/** @brief COMPOBJ.86. */
+/**
+ * @brief COMPOBJ.86, makes a channel to an object.
+ * @param oid the object's number
+ * @param pc receives the channel, with one reference that is the caller's, or
+ *         NULL
+ * @return S_OK, CO_E_OBJNOTREG, or E_OUTOFMEMORY
+ */
 HRES API REMCONNECTTOOBJECT(DWORD oid, LPCHAN FAR *pc)
 {
     OIDENT FAR *e = oid_entry(oid);
@@ -123,6 +158,15 @@ HRES API REMCONNECTTOOBJECT(DWORD oid, LPCHAN FAR *pc)
 
 /* ---- a task's list of both kinds ---- */
 
+/**
+ * @brief Adds to the running task's list of what connects it with others: stub
+ * managers for its own objects, and proxy managers for other tasks' objects.
+ * @param clsid the class of a proxy manager's object, may be NULL
+ * @param oid the object's number, 0 when it is not connected yet
+ * @param ident the object, or the proxy manager
+ * @param stub the object's stub manager, NULL for a proxy manager
+ * @return TRUE, or FALSE when there is no memory
+ */
 static BOOL shunk_add(RGUID clsid, DWORD oid, LPUNK ident, void FAR *stub)
 {
     LPETASK t = task_rec();
@@ -143,12 +187,24 @@ static BOOL shunk_add(RGUID clsid, DWORD oid, LPUNK ident, void FAR *stub)
     return ARR_SETATGROW(t->shunks->n, &s, t->shunks);
 }
 
+/**
+ * @brief An entry of that list by its index.
+ * @param t the task's record, may be NULL
+ * @param i the index
+ * @return the entry, or NULL behind the last one
+ */
 static SHUNK FAR *shunk_at(LPETASK t, int i)
 {
     return t && t->shunks && i < t->shunks->n ? (SHUNK FAR *)(t->shunks->data + i * sizeof(SHUNK)) : NULL;
 }
 
-/** @brief The entry of an object or a proxy manager, which is told by both. */
+/**
+ * @brief Looks for an object's or a proxy manager's entry in that list.
+ * @param t the task's record
+ * @param ident the proxy manager, when stub is NULL
+ * @param stub the stub manager, or NULL
+ * @return the entry's index, or -1
+ */
 static int shunk_of(LPETASK t, LPUNK ident, void FAR *stub)
 {
     SHUNK FAR *s;
@@ -159,6 +215,11 @@ static int shunk_of(LPETASK t, LPUNK ident, void FAR *stub)
     return -1;
 }
 
+/**
+ * @brief Takes an entry out of the running task's list.
+ * @param ident the proxy manager, when stub is NULL
+ * @param stub the stub manager, or NULL
+ */
 static void shunk_drop(LPUNK ident, void FAR *stub)
 {
     LPETASK t = task_rec();
@@ -200,6 +261,11 @@ typedef struct PSFVTBL {                /* IPSFactory */
 } PSFVTBL;
 typedef struct PSF { const PSFVTBL FAR *v; } PSF;
 
+/**
+ * @brief Makes one of OLE's own identifiers, {n-0000-0000-C000-000000000046}.
+ * @param g receives the identifier
+ * @param n its first number
+ */
 static void ole_guid(GUID FAR *g, DWORD n)
 {
     mem_zero(g, sizeof *g);
@@ -208,7 +274,14 @@ static void ole_guid(GUID FAR *g, DWORD n)
     g->d4[7] = 0x46;
 }
 
-/** @brief The library that knows an interface. */
+/**
+ * @brief Gets the object that makes proxies and stubs for an interface, from
+ * the library the registration database names (Interface\{iid}\ProxyStubClsid).
+ * @param iid the interface
+ * @param pp receives the object's IPSFactory, counted for the caller, or NULL
+ * @return S_OK, E_NOINTERFACE when no library is registered, or
+ *         CoGetClassObject's error
+ */
 static HRES factory_for(RGUID iid, PSF FAR * FAR *pp)
 {
     char path[10 + GUID_TEXT + 20], text[GUID_TEXT + 8];
@@ -255,11 +328,20 @@ typedef struct SMGR {
 } SMGR;
 typedef SMGR FAR *LPSMGR;
 
+/**
+ * @brief IStubManager's AddRef.
+ * @param m the stub manager
+ * @return the new count
+ */
 static DWORD METHOD sm_addref(LPSMGR m)
 {
     return ++m->refs;
 }
 
+/**
+ * @brief Disconnects and releases all stubs of a stub manager.
+ * @param m the stub manager
+ */
 static void stubs_free(LPSMGR m)
 {
     ISTUB FAR *s;
@@ -271,6 +353,11 @@ static void stubs_free(LPSMGR m)
     }
 }
 
+/**
+ * @brief IStubManager's Release: with the last one, its stubs and itself go.
+ * @param m the stub manager
+ * @return the new count
+ */
 static DWORD METHOD sm_release(LPSMGR m)
 {
     if (--m->refs)
@@ -281,6 +368,13 @@ static DWORD METHOD sm_release(LPSMGR m)
     return 0;
 }
 
+/**
+ * @brief IStubManager's QueryInterface: gives out IUnknown and IStubManager.
+ * @param m the stub manager
+ * @param iid the interface asked for
+ * @param pp receives the stub manager, counted once more, or NULL
+ * @return S_OK or E_NOINTERFACE
+ */
 static HRES METHOD sm_query(LPSMGR m, RGUID iid, void FAR * FAR *pp)
 {
     *pp = NULL;
@@ -291,11 +385,22 @@ static HRES METHOD sm_query(LPSMGR m, RGUID iid, void FAR * FAR *pp)
     return S_OK;
 }
 
+/**
+ * @brief IStubManager's SetOID.
+ * @param m the stub manager
+ * @param oid the number its object has from now on
+ */
 static void METHOD sm_setoid(LPSMGR m, DWORD oid)
 {
     m->oid = oid;
 }
 
+/**
+ * @brief IStubManager's Connect: gives the stub manager its object, in place of
+ * the one it had.
+ * @param m the stub manager
+ * @param obj the object, counted here, or NULL
+ */
 static void METHOD sm_connect(LPSMGR m, LPUNK obj)
 {
     LPUNK was = m->obj;
@@ -306,7 +411,11 @@ static void METHOD sm_connect(LPSMGR m, LPUNK obj)
         RELEASE(was);
 }
 
-/** @brief Nobody else uses the object from now on. */
+/**
+ * @brief IStubManager's Disconnect: nobody in another task uses the object from
+ * now on. Its number is taken away and it is released.
+ * @param m the stub manager; it may be gone afterwards
+ */
 static void METHOD sm_disconnect(LPSMGR m)
 {
     LPUNK obj = m->obj;
@@ -322,11 +431,22 @@ static void METHOD sm_disconnect(LPSMGR m)
     sm_release(m);
 }
 
+/**
+ * @brief IStubManager's GetOID.
+ * @param m the stub manager
+ * @return its object's number
+ */
 static DWORD METHOD sm_getoid(LPSMGR m)
 {
     return m->oid;
 }
 
+/**
+ * @brief IStubManager's GetObject.
+ * @param m the stub manager
+ * @param count TRUE to count the object for the caller
+ * @return the object, or NULL when it is disconnected
+ */
 static LPUNK METHOD sm_object(LPSMGR m, BOOL count)
 {
     if (m->obj && count)
@@ -334,7 +454,13 @@ static LPUNK METHOD sm_object(LPSMGR m, BOOL count)
     return m->obj;
 }
 
-/** @brief Objects that want to know who holds on to them (IExternalConnection). */
+/**
+ * @brief Tells an object that wants to know (IExternalConnection) that another
+ * task holds on to it, or no longer does.
+ * @param m the object's stub manager
+ * @param add TRUE for a connection more, FALSE for one less
+ * @param last TRUE when the object may close itself with the last connection
+ */
 static void tell_object(LPSMGR m, BOOL add, BOOL last)
 {
     typedef struct EXT {
@@ -358,6 +484,12 @@ static void tell_object(LPSMGR m, BOOL add, BOOL last)
     e->v->Release(e);
 }
 
+/**
+ * @brief IStubManager's AddConnection: counts a connection that keeps the
+ * object alive, or a weak one.
+ * @param m the stub manager
+ * @param kind STRONG or WEAK
+ */
 static void METHOD sm_add(LPSMGR m, DWORD kind)
 {
     if (kind == STRONG) {
@@ -367,6 +499,13 @@ static void METHOD sm_add(LPSMGR m, DWORD kind)
         m->weak++;
 }
 
+/**
+ * @brief IStubManager's ReleaseConnection: counts one less. With the last one
+ * the object is disconnected.
+ * @param m the stub manager; it may be gone afterwards
+ * @param kind STRONG or WEAK
+ * @param last FALSE to leave the object connected also without connections
+ */
 static void METHOD sm_sub(LPSMGR m, DWORD kind, BOOL last)
 {
     sm_addref(m);
@@ -383,7 +522,15 @@ static void METHOD sm_sub(LPSMGR m, DWORD kind, BOOL last)
     sm_release(m);
 }
 
-/** @brief The stub for an interface, made when it is first called. */
+/**
+ * @brief The stub that calls one interface of an object; made when the
+ * interface is first called.
+ * @param m the object's stub manager
+ * @param iid the interface
+ * @param pp receives the stub, not counted for the caller
+ * @return S_OK, RPC_E_CONNECTION_TERMINATED when the object is disconnected,
+ *         E_NOINTERFACE, or the library's error
+ */
 static HRES stub_for(LPSMGR m, RGUID iid, RSTUB FAR * FAR *pp)
 {
     ISTUB FAR *s;
@@ -419,8 +566,19 @@ static HRES stub_for(LPSMGR m, RGUID iid, RSTUB FAR * FAR *pp)
     return S_OK;
 }
 
-/** @brief A call: one of the interface IStubManager is for us (0: is there such an
- *         interface, 1: a connection more or less), others are the stubs'. */
+/**
+ * @brief IStubManager's Invoke: carries out a call. Those of the interface
+ * IStubManager itself are for the manager: method 0 asks whether the object has
+ * an interface, method 1 counts a connection more or less. All others go to the
+ * interface's stub.
+ * @param m the stub manager
+ * @param iid the interface the method is of
+ * @param method the method's number
+ * @param st the packet, as a stream
+ * @param ctx where the caller is, passed on to the stub
+ * @param pctx more about that, passed on
+ * @return S_OK when the method was called, or an error
+ */
 static HRES METHOD sm_invoke(LPSMGR m, RGUID iid, int method, LPSTM st, DWORD ctx, void FAR *pctx)
 {
     RSTUB FAR *s = NULL;
@@ -455,7 +613,14 @@ static HRES METHOD sm_invoke(LPSMGR m, RGUID iid, int method, LPSTM st, DWORD ct
 static const SMVTBL FAR sm_vtbl = { sm_query, sm_addref, sm_release, sm_setoid, sm_connect, sm_disconnect, sm_getoid,
     sm_object, sm_add, sm_sub, sm_invoke };
 
-/** @brief An object's stub manager. @param make one, if there is none */
+/**
+ * @brief Finds the stub manager of one of the running task's objects.
+ * @param obj the object
+ * @param make TRUE to make one when it has none
+ * @param pm receives the stub manager, not counted for the caller, or NULL
+ * @return S_OK, CO_E_OBJNOTREG when it has none, CO_E_NOTINITIALIZED, or
+ *         E_OUTOFMEMORY
+ */
 static HRES smgr_of(LPUNK obj, BOOL make, LPSMGR FAR *pm)
 {
     LPETASK t = task_rec();
@@ -502,7 +667,14 @@ static HRES smgr_of(LPUNK obj, BOOL make, LPSMGR FAR *pm)
     return r;
 }
 
-/** @brief A call has come for one of this task's objects (lrpc.c). */
+/**
+ * @brief Carries out a call that has come for one of the running task's objects
+ * (called from lrpc.c).
+ * @param p the packet
+ * @param s the same as a stream
+ * @return S_OK when the method was called, RPC_E_CONNECTION_TERMINATED when the
+ *         object is not there any more, or an error
+ */
 HRES rem_invoke(LPPKT p, LPSTM s)
 {
     OIDENT FAR *e = oid_entry(p->oid);
@@ -554,7 +726,15 @@ typedef PMGR FAR *LPPMGR;
 typedef struct PMFACE { const PMVTBL FAR *v; } PMFACE;
 #define OF_FACE(p)      ((LPPMGR)((BYTE FAR *)(p) - 4))
 
-/** @brief A connection more or less at the object's end. */
+/**
+ * @brief Counts a connection more or less at the object's end, with a call to
+ * its stub manager.
+ * @param c the channel to the object
+ * @param lock TRUE for one more, FALSE for one less
+ * @param kind STRONG or WEAK
+ * @param last TRUE when the object may be disconnected with the last one
+ * @return S_OK or the call's error
+ */
 static HRES far_lock(LPCHAN c, BOOL lock, DWORD kind, BOOL last)
 {
     GUID g;
@@ -575,7 +755,12 @@ static HRES far_lock(LPCHAN c, BOOL lock, DWORD kind, BOOL last)
     return r;
 }
 
-/** @brief Has the object an interface? */
+/**
+ * @brief Asks an object in another task whether it has an interface.
+ * @param c the channel to the object
+ * @param iid the interface
+ * @return S_OK when it has, E_NOINTERFACE when not, or the call's error
+ */
 static HRES far_query(LPCHAN c, RGUID iid)
 {
     GUID g;
@@ -591,7 +776,10 @@ static HRES far_query(LPCHAN c, RGUID iid)
     return r;
 }
 
-/** @brief The proxies cut off; the object stays as it is. */
+/**
+ * @brief Cuts a proxy manager off from its object. The object is not told.
+ * @param m the proxy manager
+ */
 static void pm_cut(LPPMGR m)
 {
     LPCHAN c = m->chan;
@@ -606,6 +794,11 @@ static void pm_cut(LPPMGR m)
     c->v->Release(c);
 }
 
+/**
+ * @brief Gives up a proxy manager's connection: the object's end is told, then
+ * the manager is cut off.
+ * @param m the proxy manager
+ */
 static void pm_let_go(LPPMGR m)
 {
     LPCHAN c = m->chan;
@@ -618,11 +811,23 @@ static void pm_let_go(LPPMGR m)
     c->v->Release(c);
 }
 
+/**
+ * @brief AddRef of a proxy manager's own IUnknown, which the object around it
+ * holds.
+ * @param u the proxy manager
+ * @return the new count
+ */
 static DWORD METHOD pi_addref(LPUNK u)
 {
     return ++((LPPMGR)u)->refs;
 }
 
+/**
+ * @brief Release of a proxy manager's own IUnknown: with the last one it lets
+ * its object go, and frees its proxies and itself.
+ * @param u the proxy manager
+ * @return the new count
+ */
 static DWORD METHOD pi_release(LPUNK u)
 {
     LPPMGR m = (LPPMGR)u;
@@ -641,7 +846,16 @@ static DWORD METHOD pi_release(LPUNK u)
     return 0;
 }
 
-/** @brief The proxy for an interface, which the object is known, or said, to have. */
+/**
+ * @brief Gets one interface of an object in another task: the proxy for it,
+ * made when it is first wanted. Whether the object has the interface is not
+ * asked here.
+ * @param m the proxy manager
+ * @param iid the interface
+ * @param pp receives the interface, counted for the caller, or NULL
+ * @return S_OK, E_NOINTERFACE when there is no library for it, or the library's
+ *         error
+ */
 static HRES establish(LPPMGR m, RGUID iid, void FAR * FAR *pp)
 {
     IPROXY FAR *f;
@@ -683,6 +897,14 @@ static HRES establish(LPPMGR m, RGUID iid, void FAR * FAR *pp)
     return S_OK;
 }
 
+/**
+ * @brief QueryInterface of a proxy manager's own IUnknown. An interface there
+ * is no proxy for yet is asked for at the object first.
+ * @param u the proxy manager
+ * @param iid the interface asked for
+ * @param pp receives the interface, counted for the caller, or NULL
+ * @return S_OK, E_NOINTERFACE, CO_E_OBJNOTCONNECTED, or the call's error
+ */
 static HRES METHOD pi_query(LPUNK u, RGUID iid, void FAR * FAR *pp)
 {
     LPPMGR m = (LPPMGR)u;
@@ -714,23 +936,49 @@ static HRES METHOD pi_query(LPUNK u, RGUID iid, void FAR * FAR *pp)
     return r == S_OK ? establish(m, iid, pp) : r;
 }
 
+/**
+ * @brief IProxyManager's QueryInterface: passed on to the object around the
+ * manager.
+ * @param p the IProxyManager
+ * @param iid the interface asked for
+ * @param pp receives the interface
+ * @return what the outer object returns
+ */
 static HRES METHOD pm_query(void FAR *p, RGUID iid, void FAR * FAR *pp)
 {
     LPUNK o = OF_FACE(p)->outer;
     return o->v->QueryInterface(o, iid, pp);
 }
 
+/**
+ * @brief IProxyManager's AddRef: counts for the object around the manager.
+ * @param p the IProxyManager
+ * @return the outer object's count
+ */
 static DWORD METHOD pm_addref(void FAR *p)
 {
     return ADDREF(OF_FACE(p)->outer);
 }
 
+/**
+ * @brief IProxyManager's Release: counts for the object around the manager.
+ * @param p the IProxyManager
+ * @return the outer object's count
+ */
 static DWORD METHOD pm_release(void FAR *p)
 {
     return RELEASE(OF_FACE(p)->outer);
 }
 
-/** @brief Connects to an object. @param held a strong connection came with it */
+/**
+ * @brief Connects a proxy manager to an object, and its proxies with it. A
+ * connection to another object is given up first.
+ * @param m the proxy manager
+ * @param oid the object's number
+ * @param held TRUE when a strong connection has been counted for it already, as
+ *         in a marshalled packet
+ * @return S_OK, CO_E_OBJNOTREG, or the call's error
+ */
 static HRES attach(LPPMGR m, DWORD oid, BOOL held)
 {
     LPCHAN c;
@@ -763,6 +1011,13 @@ static HRES attach(LPPMGR m, DWORD oid, BOOL held)
     return S_OK;
 }
 
+/**
+ * @brief IProxyManager's Connect: connects to an object by its number.
+ * @param p the IProxyManager
+ * @param oid the object's number
+ * @param clsid the object's class, or NULL to keep the one it has
+ * @return as attach
+ */
 static HRES METHOD pm_connect(void FAR *p, DWORD oid, RGUID clsid)
 {
     LPPMGR m = OF_FACE(p);
@@ -771,7 +1026,15 @@ static HRES METHOD pm_connect(void FAR *p, DWORD oid, RGUID clsid)
     return attach(m, oid, FALSE);
 }
 
-/** @brief Starts the class's server and connects to a new object of it. */
+/**
+ * @brief IProxyManager's CreateServer: starts the class's server program and
+ * connects to a new object of it.
+ * @param p the IProxyManager
+ * @param clsid the class; NULL or GUID_NULL, as OLE2.DLL gives, for the
+ *         handler's own
+ * @return S_OK, or the error of getting the class object, of making the object,
+ *         or of connecting
+ */
 static HRES METHOD pm_server(void FAR *p, RGUID clsid)
 {
     LPPMGR m = OF_FACE(p);
@@ -799,7 +1062,14 @@ static HRES METHOD pm_server(void FAR *p, RGUID clsid)
     return r;
 }
 
-/** @brief Whether the connection keeps the object alive. */
+/**
+ * @brief IProxyManager's LockConnection: says whether the connection keeps the
+ * object alive.
+ * @param p the IProxyManager
+ * @param lock TRUE to hold it once more, FALSE once less
+ * @param last TRUE when the object may close itself with the last one
+ * @return S_OK, CO_E_OBJNOTCONNECTED, or the call's error
+ */
 static HRES METHOD pm_lock(void FAR *p, BOOL lock, BOOL last)
 {
     LPPMGR m = OF_FACE(p);
@@ -814,27 +1084,54 @@ static HRES METHOD pm_lock(void FAR *p, BOOL lock, BOOL last)
     return far_lock(m->chan, lock, STRONG, last);
 }
 
+/**
+ * @brief IProxyManager's GetClassID.
+ * @param p the IProxyManager
+ * @param g receives the object's class
+ */
 static void METHOD pm_classid(void FAR *p, GUID FAR *g)
 {
     *g = OF_FACE(p)->clsid;
 }
 
+/**
+ * @brief IProxyManager's GetOID.
+ * @param p the IProxyManager
+ * @return the number of the object it is, or was last, connected to
+ */
 static DWORD METHOD pm_getoid(void FAR *p)
 {
     return OF_FACE(p)->oid;
 }
 
+/**
+ * @brief IProxyManager's IsConnected.
+ * @param p the IProxyManager
+ * @return TRUE when it is connected and the object's task is there
+ */
 static BOOL METHOD pm_connected(void FAR *p)
 {
     LPPMGR m = OF_FACE(p);
     return m->chan && m->chan->v->IsConnected(m->chan) == S_OK;
 }
 
+/**
+ * @brief IProxyManager's EstablishIID: gets an interface the object is known to
+ * have, without asking it.
+ * @param p the IProxyManager
+ * @param iid the interface
+ * @param pp receives the interface, counted for the caller, or NULL
+ * @return as establish
+ */
 static HRES METHOD pm_establish(void FAR *p, RGUID iid, void FAR * FAR *pp)
 {
     return establish(OF_FACE(p), iid, pp);
 }
 
+/**
+ * @brief IProxyManager's Disconnect: gives up the connection.
+ * @param p the IProxyManager
+ */
 static void METHOD pm_disconnect(void FAR *p)
 {
     pm_let_go(OF_FACE(p));
@@ -844,6 +1141,14 @@ static const UNKVTBL FAR pi_vtbl = { pi_query, pi_addref, pi_release };
 static const PMVTBL FAR pm_vtbl = { pm_query, pm_addref, pm_release, pm_server, pm_connect, pm_lock, pm_classid,
     pm_getoid, pm_connected, pm_establish, pm_disconnect };
 
+/**
+ * @brief Makes a proxy manager that is not connected yet.
+ * @param clsid the class of the object it will be for, or NULL
+ * @param outer the object it is a part of, a handler, or NULL when it stands
+ *         for itself
+ * @return the proxy manager, with one reference, or NULL before CoInitialize or
+ *         without memory
+ */
 static LPPMGR pmgr_new(RGUID clsid, LPUNK outer)
 {
     LPPMGR m = task_rec() ? COMEMALLOC(sizeof *m, CTX_TASK, NULL) : NULL;
@@ -862,7 +1167,15 @@ static LPPMGR pmgr_new(RGUID clsid, LPUNK outer)
     return NULL;
 }
 
-/** @brief COMPOBJ.85: a handler's inner part. */
+/**
+ * @brief COMPOBJ.85, CreateRemoteHandler: the part of a handler that connects
+ * it with its object in another task: a proxy manager.
+ * @param clsid the object's class
+ * @param outer the handler it becomes a part of, or NULL
+ * @param iid the interface wanted, IUnknown when there is an outer
+ * @param pp receives it, counted for the caller, or NULL
+ * @return S_OK, E_OUTOFMEMORY, or QueryInterface's error
+ */
 HRES API REMCREATEREMOTEHANDLER(RGUID clsid, LPUNK outer, RGUID iid, void FAR * FAR *pp)
 {
     LPPMGR m = pmgr_new(clsid, outer);
@@ -875,8 +1188,17 @@ HRES API REMCREATEREMOTEHANDLER(RGUID clsid, LPUNK outer, RGUID iid, void FAR * 
     return r;
 }
 
-/** @brief COMPOBJ.97. @return S_OK an object of ours, its stub manager counted;
- *         S_FALSE one of another task's */
+/**
+ * @brief COMPOBJ.97, tells what connects an object with other tasks, for
+ * OLE2THK.DLL.
+ * @param obj the object, or a proxy of one
+ * @param ident receives the object itself or the proxy manager, not counted;
+ *         may be NULL
+ * @param to receives the entry of the task's list
+ * @return S_OK for one of the running task's objects: its stub manager is
+ *         counted for the caller; S_FALSE for another task's; CO_E_OBJNOTREG or
+ *         CO_E_OBJNOTCONNECTED
+ */
 HRES API REMLOOKUPSHUNK(LPUNK obj, LPUNK FAR *ident, SHUNK FAR *to)
 {
     LPETASK t = task_rec();
@@ -910,8 +1232,15 @@ HRES API REMLOOKUPSHUNK(LPUNK obj, LPUNK FAR *ident, SHUNK FAR *to)
     return S_FALSE;
 }
 
-/** @brief This task's proxy manager for an object, or a new one. The caller has a
- *         count of it. @param held see attach() */
+/**
+ * @brief The running task's proxy manager for an object: the one it has
+ * already, or a new one.
+ * @param oid the object's number
+ * @param held TRUE when a strong connection has been counted already (see
+ *         attach)
+ * @param pm receives the proxy manager, counted for the caller
+ * @return S_OK, E_OUTOFMEMORY, or attach's error
+ */
 static HRES pmgr_for(DWORD oid, BOOL held, LPPMGR FAR *pm)
 {
     LPETASK t = task_rec();
@@ -943,7 +1272,17 @@ static HRES pmgr_for(DWORD oid, BOOL held, LPPMGR FAR *pm)
     return S_OK;
 }
 
-/** @brief One of this task's interfaces of an object, its own or a proxy. */
+/**
+ * @brief Gets an interface of an object by its number: of the object itself
+ * when it is the running task's, else a proxy.
+ * @param oid the object's number
+ * @param flags how it was marshalled, MSHLFLAGS_: with FLAG_NORMAL the packet's
+ *         connection goes over to the caller
+ * @param iid the interface
+ * @param pp receives the interface, counted for the caller
+ * @return S_OK, CO_E_OBJNOTREG when the object is not there any more, or
+ *         another error
+ */
 static HRES reach(DWORD oid, DWORD flags, RGUID iid, void FAR * FAR *pp)
 {
     OIDENT FAR *e = oid_entry(oid);
@@ -974,7 +1313,13 @@ static HRES reach(DWORD oid, DWORD flags, RGUID iid, void FAR * FAR *pp)
 
 /* ---- what the rest of the library asks for ---- */
 
-/** @brief Makes an object known to other tasks. */
+/**
+ * @brief Makes an object known to other tasks, with a strong connection that
+ * keeps it alive.
+ * @param obj the object
+ * @param oid receives its number
+ * @return S_OK, CO_E_OBJISREG when it is known already, or smgr_of's error
+ */
 HRES rem_register(LPUNK obj, DWORD FAR *oid)
 {
     LPSMGR m;
@@ -989,6 +1334,12 @@ HRES rem_register(LPUNK obj, DWORD FAR *oid)
     return S_OK;
 }
 
+/**
+ * @brief The counterpart of rem_register: disconnects the object from all other
+ * tasks.
+ * @param obj the object, not used
+ * @param oid its number
+ */
 void rem_revoke(LPUNK obj, DWORD oid)
 {
     OIDENT FAR *e = oid_entry(oid);
@@ -997,14 +1348,25 @@ void rem_revoke(LPUNK obj, DWORD oid)
         sm_disconnect(e->stub);
 }
 
-/** @brief Connects to another task's object, or this one's. */
+/**
+ * @brief Gets an interface of an object that another task, or this one, has
+ * registered.
+ * @param oid the object's number
+ * @param iid the interface
+ * @param pp receives the interface, counted for the caller, or NULL
+ * @return as reach
+ */
 HRES rem_connect(DWORD oid, RGUID iid, void FAR * FAR *pp)
 {
     *pp = NULL;
     return reach(oid, FLAG_STRONG, iid, pp);
 }
 
-/** @brief An object of another task's is gone. */
+/**
+ * @brief An object of another task's is gone: the proxy managers for it are cut
+ * off.
+ * @param oid the object's number
+ */
 void rem_gone(DWORD oid)
 {
     LPETASK t = task_rec();
@@ -1015,7 +1377,11 @@ void rem_gone(DWORD oid)
             pm_cut((LPPMGR)s->ident);
 }
 
-/** @brief So is a task. */
+/**
+ * @brief Another task has ended: the proxy managers for its objects are cut
+ * off.
+ * @param server its hidden window and its handle, as in the table of objects
+ */
 void rem_died(DWORD server)
 {
     LPETASK t = task_rec();
@@ -1029,7 +1395,11 @@ void rem_died(DWORD server)
     }
 }
 
-/** @brief A task ends: nobody uses its objects, it uses nobody's. */
+/**
+ * @brief The running task ends: its objects are disconnected, its connections
+ * to others given up, its message filter released and its window destroyed.
+ * @param t the task's record
+ */
 void rem_end(LPETASK t)
 {
     RPC FAR *r = t->rpc;
@@ -1052,8 +1422,14 @@ void rem_end(LPETASK t)
     COMEMFREE(r, CTX_TASK);
 }
 
-/** @brief COMPOBJ.27. @param was receives the one before, its count the
- *         caller's; NULL: it is released */
+/**
+ * @brief COMPOBJ.27, CoRegisterMessageFilter: sets the object that decides what
+ * happens with calls that come, and with others while the task waits.
+ * @param filter the new message filter, counted here, or NULL for none
+ * @param was receives the one before, whose count is then the caller's; NULL to
+ *         have it released
+ * @return S_OK, CO_E_NOTINITIALIZED, or E_OUTOFMEMORY
+ */
 HRES API COREGISTERMESSAGEFILTER(LPUNK filter, LPUNK FAR *was)
 {
     LPETASK t = task_rec();
@@ -1100,7 +1476,11 @@ typedef struct MARSHALVTBL {            /* IMarshal */
 } MARSHALVTBL;
 typedef struct MARSHAL { const MARSHALVTBL FAR *v; } MARSHAL;
 
-/** @brief An object's own IMarshal, or NULL. */
+/**
+ * @brief Asks an object whether it marshals itself.
+ * @param obj the object
+ * @return its IMarshal, counted for the caller, or NULL
+ */
 static MARSHAL FAR *own_marshal(LPUNK obj)
 {
     MARSHAL FAR *m = NULL;
@@ -1109,7 +1489,13 @@ static MARSHAL FAR *own_marshal(LPUNK obj)
     return obj->v->QueryInterface(obj, &g, (void FAR * FAR *)&m) == S_OK ? m : NULL;
 }
 
-/** @brief An object of the class that takes the rest out of the stream. */
+/**
+ * @brief Makes an object of the class that reads packets which another object
+ * has written itself.
+ * @param clsid the class, from the packet
+ * @param pm receives its IMarshal, counted for the caller
+ * @return S_OK, or CoCreateInstance's error
+ */
 static HRES marshal_class(RGUID clsid, MARSHAL FAR * FAR *pm)
 {
     GUID g;
@@ -1117,14 +1503,39 @@ static HRES marshal_class(RGUID clsid, MARSHAL FAR * FAR *pm)
     return COCREATEINSTANCE(clsid, NULL, INPROC_SERVER | 2, &g, (void FAR * FAR *)pm);
 }
 
-/** @brief COMPOBJ.67: 3.1 has none either. */
+/**
+ * @brief COMPOBJ.67, CoGetStandardMarshal. Microsoft's 2.03 does not have it
+ * either.
+ * @param iid not used
+ * @param obj not used
+ * @param ctx not used
+ * @param pctx not used
+ * @param flags not used
+ * @param pp not used
+ * @return E_UNEXPECTED
+ */
 HRES API COGETSTANDARDMARSHAL(RGUID iid, LPUNK obj, DWORD ctx, void FAR *pctx, DWORD flags, LPUNK FAR *pp)
 {
     (void)iid, (void)obj, (void)ctx, (void)pctx, (void)flags, (void)pp;
     return E_UNEXPECTED;
 }
 
-/** @brief COMPOBJ.8. */
+/**
+ * @brief COMPOBJ.8, CoMarshalInterface: writes a packet into a stream from
+ * which another task can get an interface. An object that marshals itself
+ * writes its own; one of another task's is passed on as that; the rest get a
+ * number and a stub manager.
+ * @param s the stream, written to where it is
+ * @param iid the interface
+ * @param obj the object
+ * @param ctx where the packet goes: 0, this computer
+ * @param pctx NULL
+ * @param flags how often it can be read: MSHLFLAGS_NORMAL once,
+ *         MSHLFLAGS_TABLESTRONG and MSHLFLAGS_TABLEWEAK until
+ *         CoReleaseMarshalData
+ * @return S_OK, E_INVALIDARG, CO_E_OBJNOTCONNECTED, or the error of the stream
+ *         or the object
+ */
 HRES API COMARSHALINTERFACE(LPSTM s, RGUID iid, LPUNK obj, DWORD ctx, void FAR *pctx, DWORD flags)
 {
     MARSHAL FAR *own;
@@ -1170,6 +1581,13 @@ HRES API COMARSHALINTERFACE(LPSTM s, RGUID iid, LPUNK obj, DWORD ctx, void FAR *
     return r;
 }
 
+/**
+ * @brief Reads the 24 bytes every packet begins with.
+ * @param s the stream
+ * @param w receives them
+ * @return S_OK, E_INVALIDARG when s is no interface, E_UNEXPECTED when there
+ *         are fewer, or the stream's error
+ */
 static HRES wire_read(LPSTM s, WIRE FAR *w)
 {
     DWORD n = 0;
@@ -1180,7 +1598,15 @@ static HRES wire_read(LPSTM s, WIRE FAR *w)
     return r != S_OK ? r : n == sizeof *w ? S_OK : E_UNEXPECTED;
 }
 
-/** @brief COMPOBJ.9. */
+/**
+ * @brief COMPOBJ.9, CoUnmarshalInterface: gets an interface out of a packet
+ * CoMarshalInterface has written.
+ * @param s the stream, read where it is; behind the packet afterwards
+ * @param iid the interface wanted
+ * @param pp receives the interface, counted for the caller, or NULL
+ * @return S_OK, E_INVALIDARG, CO_E_OBJNOTREG when the object is gone, or
+ *         another error
+ */
 HRES API COUNMARSHALINTERFACE(LPSTM s, RGUID iid, void FAR * FAR *pp)
 {
     MARSHAL FAR *m;
@@ -1202,7 +1628,12 @@ HRES API COUNMARSHALINTERFACE(LPSTM s, RGUID iid, void FAR * FAR *pp)
     return r;
 }
 
-/** @brief COMPOBJ.16. */
+/**
+ * @brief COMPOBJ.16, CoReleaseMarshalData: a packet that will not be read, or
+ * not any more, no longer holds on to its object.
+ * @param s the stream, positioned at the packet
+ * @return S_OK, CO_E_OBJNOTREG when the object is gone, or another error
+ */
 HRES API CORELEASEMARSHALDATA(LPSTM s)
 {
     MARSHAL FAR *m;
@@ -1237,7 +1668,13 @@ HRES API CORELEASEMARSHALDATA(LPSTM s)
     return r;
 }
 
-/** @brief COMPOBJ.15. */
+/**
+ * @brief COMPOBJ.15, CoDisconnectObject: cuts all other tasks off from one of
+ * the running task's objects.
+ * @param obj the object
+ * @param reserved 0, passed on to an object that marshals itself
+ * @return S_OK, also when nobody was connected, or E_INVALIDARG
+ */
 HRES API CODISCONNECTOBJECT(LPUNK obj, DWORD reserved)
 {
     MARSHAL FAR *own;
@@ -1256,7 +1693,14 @@ HRES API CODISCONNECTOBJECT(LPUNK obj, DWORD reserved)
     return S_OK;
 }
 
-/** @brief COMPOBJ.63. */
+/**
+ * @brief COMPOBJ.63, CoLockObjectExternal: holds on to an object as another
+ * task would, so that it stays alive without one; or no longer.
+ * @param obj the object, or a proxy of one
+ * @param lock TRUE to hold it, FALSE to let it go
+ * @param last TRUE when it may be disconnected with the last connection
+ * @return S_OK, E_INVALIDARG, or an error
+ */
 HRES API COLOCKOBJECTEXTERNAL(LPUNK obj, BOOL lock, BOOL last)
 {
     PMFACE FAR *o;
@@ -1281,7 +1725,12 @@ HRES API COLOCKOBJECTEXTERNAL(LPUNK obj, BOOL lock, BOOL last)
     return S_OK;
 }
 
-/** @brief COMPOBJ.28. */
+/**
+ * @brief COMPOBJ.28, CoIsHandlerConnected: is a handler connected to its
+ * object? Something that is no handler counts as connected.
+ * @param obj the handler
+ * @return TRUE when it is, FALSE when not or obj is no interface
+ */
 BOOL API COISHANDLERCONNECTED(LPUNK obj)
 {
     PMFACE FAR *o;

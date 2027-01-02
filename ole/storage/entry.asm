@@ -20,6 +20,9 @@ extern DOS3CALL
 
 segment ENTRY_TEXT public align=16 class=CODE use16
 
+; @brief STORAGE.DLL's entry point: has stg_init set the library up.
+; @param DI the instance
+; @return AX: 0 when the library cannot be loaded
 global stg_libentry
 stg_libentry:
         push ds
@@ -35,7 +38,13 @@ stg_libentry:
         pop ds
         retf
 
-; WORD dos_lock(WORD unlock, WORD h, DWORD at, DWORD n): INT 21h AH=5Ch
+; @brief WORD dos_lock(WORD unlock, WORD h, DWORD at, DWORD n): locks bytes of a
+; file, or unlocks them (INT 21h, AH=5Ch).
+; @param unlock 0 to lock, 1 to unlock
+; @param h the file
+; @param at the place of the first byte
+; @param n how many
+; @return 0 or DOS's error
 global _dos_lock
 _dos_lock:
         push bp
@@ -57,7 +66,10 @@ _dos_lock:
         pop bp
         retf
 
-; WORD dos_commit(WORD h): what DOS keeps of the file, to the disk
+; @brief WORD dos_commit(WORD h): has DOS write to the disk what it keeps of a
+; file (AH=68h).
+; @param h the file
+; @return 0 or DOS's error
 global _dos_commit
 _dos_commit:
         push bp
@@ -70,7 +82,10 @@ _dos_commit:
 .e:     pop bp
         retf
 
-; void dos_now(WORD far *date, WORD far *time), as a file's
+; @brief void dos_now(WORD far *date, WORD far *time): the date and time as a
+; file has them.
+; @param date receives the date
+; @param time receives the time
 global _dos_now
 _dos_now:
         push bp
@@ -110,7 +125,12 @@ _dos_now:
         pop bp
         retf
 
-; WORD dos_settime(WORD h, WORD date, WORD time)
+; @brief WORD dos_settime(WORD h, WORD date, WORD time): sets a file's date and
+; time (AX=5701h).
+; @param h the file
+; @param date the date
+; @param time the time
+; @return 0 or DOS's error
 global _dos_settime
 _dos_settime:
         push bp
@@ -125,7 +145,10 @@ _dos_settime:
 .e:     pop bp
         retf
 
-; WORD dos_isdevice(WORD h)
+; @brief WORD dos_isdevice(WORD h): is a handle one of a device, CON for example
+; (AX=4400h)?
+; @param h the handle
+; @return not 0 when it is
 global _dos_isdevice
 _dos_isdevice:
         push bp
@@ -140,7 +163,11 @@ _dos_isdevice:
 .e:     pop bp
         retf
 
-; void fcopy(void far *to, const void far *from, unsigned n)
+; @brief void fcopy(void far *to, const void far *from, unsigned n): copies
+; bytes, from the first to the last.
+; @param to where to
+; @param from where from
+; @param n how many
 global _fcopy
 _fcopy:
         push bp
@@ -162,7 +189,9 @@ _fcopy:
         pop bp
         retf
 
-; void fzero(void far *to, unsigned n)
+; @brief void fzero(void far *to, unsigned n): fills memory with zeros.
+; @param to the memory
+; @param n how many bytes
 global _fzero
 _fzero:
         push bp

@@ -10,6 +10,11 @@ static MALLOC_ FAR *shared;
 
 /* ---- memory, time, and other small things ---- */
 
+/**
+ * @brief Allocates memory that all tasks share, filled with zeros.
+ * @param n the bytes wanted, at most 65,280
+ * @return the memory, or 0
+ */
 void FAR *mem_get(u32 n)
 {
     void FAR *p;
@@ -23,18 +28,32 @@ void FAR *mem_get(u32 n)
     return p;
 }
 
+/**
+ * @brief Frees memory from mem_get.
+ * @param p the memory, may be 0
+ */
 void mem_free(void FAR *p)
 {
     if (p)
         shared->v->Free(shared, p);
 }
 
+/**
+ * @brief Goes on in memory that can be larger than a segment.
+ * @param p an address
+ * @param n how many bytes further
+ * @return the address there: the selectors of a large block are 8 apart
+ */
 u8 FAR *far_add(void FAR *p, u32 n)
 {
     u32 at = LOWORD((DWORD)p) + n;
     return (u8 FAR *)MAKELP(HIWORD((DWORD)p) + HIWORD(at) * 8, LOWORD(at));
 }
 
+/**
+ * @brief What DOS's clock says now.
+ * @param t receives the time as a FILETIME, 0 when DOS's date is none
+ */
 void time_now(u32 FAR *t)
 {
     WORD d, m;
@@ -46,12 +65,24 @@ void time_now(u32 FAR *t)
     t[1] = ft[1];
 }
 
+/**
+ * @brief Compares two identifiers.
+ * @param a the one
+ * @param b the other
+ * @return 1 when they are the same, else 0
+ */
 int same_guid(RGUID a, RGUID b)
 {
     return a->d1 == b->d1 && *(const u32 FAR *)&a->d2 == *(const u32 FAR *)&b->d2 &&
            *(const u32 FAR *)a->d4 == *(const u32 FAR *)b->d4 && *(const u32 FAR *)(a->d4 + 4) == *(const u32 FAR *)(b->d4 + 4);
 }
 
+/**
+ * @brief Copies a text into the running task's memory, for a program that will
+ * free it.
+ * @param s the text
+ * @return the copy, or 0 when there is no memory
+ */
 char FAR *task_string(const char FAR *s)
 {
     MALLOC_ FAR *m;
@@ -65,6 +96,10 @@ char FAR *task_string(const char FAR *s)
     return p;
 }
 
+/**
+ * @brief Frees memory of the running task's.
+ * @param p the memory, may be 0
+ */
 static void task_free(void FAR *p)
 {
     MALLOC_ FAR *m;
@@ -74,6 +109,12 @@ static void task_free(void FAR *p)
     }
 }
 
+/**
+ * @brief Called once by the library's entry point (entry.asm) when KERNEL has
+ * loaded it.
+ * @param inst the library's instance
+ * @return 1: loading may go on
+ */
 int __cdecl FAR stg_init(WORD inst)
 {
     stg_inst = (HINSTANCE)inst;
@@ -81,6 +122,12 @@ int __cdecl FAR stg_init(WORD inst)
     return 1;
 }
 
+/**
+ * @brief STORAGE.8, the library's exit procedure, called by KERNEL before it
+ * unloads the library.
+ * @param how WEP_SYSTEM_EXIT or WEP_FREE_DLL, not looked at
+ * @return 1
+ */
 int API WEP(int how)
 {
     (void)how;
@@ -93,7 +140,12 @@ int API WEP(int how)
 
 /* ---- modes ---- */
 
-/** @brief What no function takes (section 2.1 of the specification). */
+/**
+ * @brief Refuses modes that no function takes: unknown bits, and what does not
+ * go together.
+ * @param m the mode, STGM_
+ * @return OK or E_FLAG
+ */
 HR mode_check(u32 m)
 {
     u32 s = m & M_SHARE, a = m & M_ACCESS;
@@ -108,7 +160,11 @@ HR mode_check(u32 m)
     return OK;
 }
 
-/** @brief Others may write to the file meanwhile. */
+/**
+ * @brief May others write to the file while it is open in this mode?
+ * @param mode the mode, STGM_
+ * @return 1 when they may: then the file is worked on in a copy; else 0
+ */
 static int others_write(u32 mode)
 {
     u32 s = mode & M_SHARE;
@@ -117,9 +173,18 @@ static int others_write(u32 mode)
 
 /* ---- an open file ---- */
 
+/**
+ * @brief Allocates the structure of a compound file.
+ * @return the structure, all zeros, or 0 when there is no memory
+ */
 static struct cfb FAR *engine(void) { return (struct cfb FAR *)mem_get(sizeof(struct cfb)); }
 
-/** @brief A scratch file for streams that transactions have changed. */
+/**
+ * @brief Makes the scratch file for streams that transactions have changed, if
+ * the open file has none yet.
+ * @param r the open file
+ * @return OK, E_MEMORY, or another error
+ */
 HR root_scratch(struct root FAR *r)
 {
     HR h;
@@ -141,6 +206,11 @@ HR root_scratch(struct root FAR *r)
     return h;
 }
 
+/**
+ * @brief Frees all that belongs to an open file, and closes what it is on.
+ * Nothing is written.
+ * @param r the open file, can be half made
+ */
 static void root_free(struct root FAR *r)
 {
     if (r->c)
@@ -155,6 +225,11 @@ static void root_free(struct root FAR *r)
     mem_free(r);
 }
 
+/**
+ * @brief Closes a file when its root storage is released. What a direct one has
+ * not written yet is written.
+ * @param r the open file
+ */
 void root_close(struct root FAR *r)
 {
     if (r->c && !(r->mode & M_TRANSACTED) && (r->mode & M_ACCESS))
@@ -162,7 +237,12 @@ void root_close(struct root FAR *r)
     root_free(r);
 }
 
-/** @brief The state of somebody who works on a copy, as the file's. */
+/**
+ * @brief Writes the state of a storage that is worked on in a copy into the
+ * file itself: all that was in the file is replaced, in one step.
+ * @param r the open file
+ * @return OK or an error: then the file is as it was
+ */
 static HR put_back(struct root FAR *r)
 {
     struct cfb FAR *b = engine();
@@ -201,7 +281,16 @@ static HR put_back(struct root FAR *r)
     return h;
 }
 
-/** @brief The transaction of the whole file into it. */
+/**
+ * @brief Commits the transaction of a whole file, in one step unless the caller
+ * allows less.
+ * @param r the open file
+ * @param flags STGC_: 1 to write over what is there, which needs less room but
+ *         is not safe; 2 to fail when somebody else has committed meanwhile; 4
+ *         not to have the disk's buffers written
+ * @return OK, E_ACCESS when it is open to read only, E_NOTCURRENT, or another
+ *         error: then it can be tried again
+ */
 HR root_commit(struct root FAR *r, u32 flags)
 {
     struct trans FAR *t = r->top->t;
@@ -241,7 +330,13 @@ HR root_commit(struct root FAR *r, u32 flags)
     return h;
 }
 
-/** @brief What was in the file becomes a stream, CONTENTS, of the new one. */
+/**
+ * @brief Puts what was in a file that was no compound file into a stream,
+ * CONTENTS, of the new one.
+ * @param r the open file, just made
+ * @param was a copy of what was in it
+ * @return OK or an error
+ */
 static HR convert(struct root FAR *r, struct file FAR *was)
 {
     static const char contents[] = "CONTENTS";
@@ -265,9 +360,14 @@ static HR convert(struct root FAR *r, struct file FAR *was)
 }
 
 /**
- * @brief A compound file from its bytes.
- * @param f    the bytes, ours from now on, also when this fails
- * @param make it is to be made; was: of what it had before, or 0
+ * @brief Makes a storage object of a file: reads the compound file in it, or
+ * makes an empty one.
+ * @param f the file; it is closed here when this fails
+ * @param mode how it is opened, STGM_
+ * @param make 1 to make an empty compound file
+ * @param was what the file had before and is to be converted, or 0
+ * @param out receives the storage
+ * @return OK or an error
  */
 static HR root_open(struct file FAR *f, u32 mode, int make, struct file FAR *was, STG FAR * FAR *out)
 {
@@ -334,6 +434,15 @@ static HR root_open(struct file FAR *f, u32 mode, int make, struct file FAR *was
 
 /* ---- making one ---- */
 
+/**
+ * @brief Makes a compound file in a file that is open: gets its place among the
+ * others, keeps what is to be converted, and empties it.
+ * @param f the file; it is closed here when this fails
+ * @param mode how it is opened, STGM_
+ * @param there 1 when there may be something in it already
+ * @param pp receives the storage
+ * @return OK, S_CONVERTED when what was there is in CONTENTS now, or an error
+ */
 static HR make(struct file FAR *f, u32 mode, int there, STG FAR * FAR *pp)
 {
     struct file FAR *was = 0;
@@ -359,9 +468,23 @@ static HR make(struct file FAR *f, u32 mode, int there, STG FAR * FAR *pp)
     return h;
 }
 
+/**
+ * @brief Is a file's name one that cannot be read?
+ * @param s the name
+ * @return not 0 when it is
+ */
 static int bad_name(const char FAR *s) { return !s || IsBadStringPtr(s, 260); }
 
-/** @brief STORAGE.1 */
+/**
+ * @brief STORAGE.1, StgCreateDocfile: makes a compound file.
+ * @param name its name, or 0 for a temporary one
+ * @param mode STGM_; STGM_CREATE to replace a file that is there, STGM_CONVERT
+ *         to keep what is in it as a stream
+ * @param reserved 0
+ * @param pp receives the root storage, or 0
+ * @return OK, S_CONVERTED, E_EXISTS when the file is there and neither flag is
+ *         given, or another error
+ */
 HR API STGCREATEDOCFILE(const char FAR *name, u32 mode, u32 reserved, STG FAR * FAR *pp)
 {
     struct file FAR *f;
@@ -393,7 +516,15 @@ HR API STGCREATEDOCFILE(const char FAR *name, u32 mode, u32 reserved, STG FAR * 
     return h;
 }
 
-/** @brief STORAGE.2 */
+/**
+ * @brief STORAGE.2, StgCreateDocfileOnILockBytes: makes a compound file on a
+ * program's own ILockBytes.
+ * @param lb the ILockBytes
+ * @param mode STGM_, with STGM_CREATE or STGM_CONVERT
+ * @param reserved 0
+ * @param pp receives the root storage, or 0
+ * @return OK, S_CONVERTED, E_EXISTS without either flag, or another error
+ */
 HR API STGCREATEDOCFILEONILOCKBYTES(LB FAR *lb, u32 mode, u32 reserved, STG FAR * FAR *pp)
 {
     struct file FAR *f;
@@ -418,7 +549,13 @@ HR API STGCREATEDOCFILEONILOCKBYTES(LB FAR *lb, u32 mode, u32 reserved, STG FAR 
 
 /* ---- opening one ---- */
 
-/** @brief The elements that are not wanted are there, but empty. */
+/**
+ * @brief Empties the elements a caller of StgOpenStorage does not want: they
+ * are there, but with nothing in them.
+ * @param n the root storage
+ * @param snb their names, with a 0 at the end
+ * @return OK or an error
+ */
 static HR exclude(struct node FAR *n, SNBP snb)
 {
     struct store FAR *s = n->s;
@@ -449,6 +586,15 @@ static HR exclude(struct node FAR *n, SNBP snb)
     return h;
 }
 
+/**
+ * @brief Opens the compound file in a file that is open.
+ * @param f the file; it is closed when this fails
+ * @param mode STGM_
+ * @param snb the names of elements that are to be emptied, or 0
+ * @param pp receives the root storage
+ * @return OK, E_EXISTS when it is no compound file, as Microsoft's library
+ *         returns, or another error
+ */
 static HR open_it(struct file FAR *f, u32 mode, SNBP snb, STG FAR * FAR *pp)
 {
     HR h = file_access(f, mode);
@@ -469,6 +615,14 @@ static HR open_it(struct file FAR *f, u32 mode, SNBP snb, STG FAR * FAR *pp)
     return h;
 }
 
+/**
+ * @brief Looks at what the two functions that open a compound file are given.
+ * @param mode STGM_
+ * @param snb the names of elements that are to be emptied, or 0
+ * @param reserved must be 0
+ * @return OK, E_FLAG, E_FUNCTION, E_PARAM, or E_ACCESS for names without a mode
+ *         that reads and writes
+ */
 static HR open_check(u32 mode, SNBP snb, u32 reserved)
 {
     HR h = mode_check(mode);
@@ -487,7 +641,17 @@ static HR open_check(u32 mode, SNBP snb, u32 reserved)
     return OK;
 }
 
-/** @brief STORAGE.3. pri, a storage open with priority, is released. */
+/**
+ * @brief STORAGE.3, StgOpenStorage: opens a compound file.
+ * @param name its name, may be 0 with pri
+ * @param pri a storage of the same file that is open with priority, which is
+ *         released here, or 0
+ * @param mode STGM_
+ * @param snb the names of elements that are to be emptied, or 0
+ * @param reserved 0
+ * @param pp receives the root storage, or 0
+ * @return OK, E_EXISTS when the file is no compound file, or another error
+ */
 HR API STGOPENSTORAGE(const char FAR *name, STG FAR *pri, u32 mode, SNBP snb, u32 reserved, STG FAR * FAR *pp)
 {
     struct file FAR *f;
@@ -519,7 +683,18 @@ HR API STGOPENSTORAGE(const char FAR *name, STG FAR *pri, u32 mode, SNBP snb, u3
     return BAD(h) ? h : open_it(f, mode, snb, pp);
 }
 
-/** @brief STORAGE.4 */
+/**
+ * @brief STORAGE.4, StgOpenStorageOnILockBytes: opens a compound file on a
+ * program's own ILockBytes.
+ * @param lb the ILockBytes
+ * @param pri a storage on it that is open with priority, which is released
+ *         here, or 0
+ * @param mode STGM_
+ * @param snb the names of elements that are to be emptied, or 0
+ * @param reserved 0
+ * @param pp receives the root storage, or 0
+ * @return OK, E_EXISTS when there is no compound file on it, or another error
+ */
 HR API STGOPENSTORAGEONILOCKBYTES(LB FAR *lb, STG FAR *pri, u32 mode, SNBP snb, u32 reserved, STG FAR * FAR *pp)
 {
     struct file FAR *f;
@@ -538,6 +713,11 @@ HR API STGOPENSTORAGEONILOCKBYTES(LB FAR *lb, STG FAR *pri, u32 mode, SNBP snb, 
 
 /* ---- asking and setting ---- */
 
+/**
+ * @brief Do some bytes begin as a compound file does?
+ * @param b the first 8 bytes
+ * @return OK when they do, else S_FALSE_
+ */
 static HR is_one(const u8 FAR *b)
 {
     static const u8 a[8] = { 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1 }, z[8] = { 0x0E, 0x11, 0xFC, 0x0D, 0xD0, 0xCF, 0x11, 0xE0 };
@@ -549,7 +729,11 @@ static HR is_one(const u8 FAR *b)
     return x || y ? OK : S_FALSE_;
 }
 
-/** @brief STORAGE.5 */
+/**
+ * @brief STORAGE.5, StgIsStorageFile: is a file a compound file?
+ * @param name the file's name
+ * @return OK when it is, S_FALSE_ when not, or an error
+ */
 HR API STGISSTORAGEFILE(const char FAR *name)
 {
     OFSTRUCT of;
@@ -566,7 +750,12 @@ HR API STGISSTORAGEFILE(const char FAR *name)
     return r;
 }
 
-/** @brief STORAGE.6 */
+/**
+ * @brief STORAGE.6, StgIsStorageILockBytes: is there a compound file on an
+ * ILockBytes?
+ * @param lb the ILockBytes
+ * @return OK when there is, S_FALSE_ when not, or an error
+ */
 HR API STGISSTORAGEILOCKBYTES(LB FAR *lb)
 {
     u8 b[24];
@@ -578,7 +767,15 @@ HR API STGISSTORAGEILOCKBYTES(LB FAR *lb)
     return BAD(h) ? h : got == 24 ? is_one(b) : S_FALSE_;
 }
 
-/** @brief STORAGE.7. Of the three times DOS has one. */
+/**
+ * @brief STORAGE.7, StgSetTimes: sets a file's time. DOS has only one, that of
+ * the last change.
+ * @param name the file's name
+ * @param ct the time it was made, not used
+ * @param at the time of the last access, not used
+ * @param mt the time of the last change
+ * @return OK, E_UNKNOWN for a time DOS cannot have, or another error
+ */
 HR API STGSETTIMES(const char FAR *name, const u32 FAR *ct, const u32 FAR *at, const u32 FAR *mt)
 {
     OFSTRUCT of;

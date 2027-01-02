@@ -22,11 +22,38 @@ static const u8 magic_b1[8] = { 0xD0, 0xCF, 0x11, 0xE0, 0x0E, 0x11, 0xFC, 0x0D }
 #define TRY(x)  do { HR h_ = (x); if (BAD(h_)) return h_; } while (0)
 #define POS(s)  (((s) + 1) * SECT)
 
+/**
+ * @brief Reads 32 bits from a sector or the header.
+ * @param p where they are
+ * @return the value
+ */
 static u32 rd32(const u8 FAR *p) { return *(const u32 FAR *)p; }
+/**
+ * @brief Reads 16 bits from a sector or the header.
+ * @param p where they are
+ * @return the value
+ */
 static u16 rd16(const u8 FAR *p) { return *(const u16 FAR *)p; }
+/**
+ * @brief Writes 32 bits into a sector or the header.
+ * @param p where to
+ * @param v the value
+ */
 static void wr32(u8 FAR *p, u32 v) { *(u32 FAR *)p = v; }
+/**
+ * @brief Writes 16 bits into a sector or the header.
+ * @param p where to
+ * @param v the value
+ */
 static void wr16(u8 FAR *p, u16 v) { *(u16 FAR *)p = v; }
 
+/**
+ * @brief Compares some bytes.
+ * @param a the one
+ * @param b the other
+ * @param n how many
+ * @return 1 when they are the same, else 0
+ */
 static int same(const u8 FAR *a, const u8 FAR *b, int n)
 {
     while (n--)
@@ -37,7 +64,15 @@ static int same(const u8 FAR *a, const u8 FAR *b, int n)
 
 /* ---- the file ---- */
 
-/** @brief Bytes to the file, which grows for them. */
+/**
+ * @brief Writes bytes to the file, which is made longer when they go beyond its
+ * end.
+ * @param c the compound file
+ * @param at the place in the file
+ * @param buf the bytes
+ * @param n how many
+ * @return OK or the io's error
+ */
 static HR put(struct cfb FAR *c, u32 at, const void FAR *buf, u32 n)
 {
     if (at + n > c->iosize && c->io->grows && at <= c->iosize) {
@@ -55,6 +90,14 @@ static HR put(struct cfb FAR *c, u32 at, const void FAR *buf, u32 n)
     return c->io->write(c->io, at, buf, n);
 }
 
+/**
+ * @brief Reads bytes from the file. All of them must be there.
+ * @param c the compound file
+ * @param at the place in the file
+ * @param buf receives the bytes
+ * @param n how many
+ * @return OK, E_READFAULT when the file is too short, or the io's error
+ */
 static HR fetch(struct cfb FAR *c, u32 at, void FAR *buf, u32 n)
 {
     u32 got = 0;
@@ -64,6 +107,12 @@ static HR fetch(struct cfb FAR *c, u32 at, void FAR *buf, u32 n)
 
 /* ---- pages ---- */
 
+/**
+ * @brief Writes a cached page to the file, if it has been changed.
+ * @param c the compound file
+ * @param p the page
+ * @return OK or the error of writing
+ */
 static HR page_out(struct cfb FAR *c, struct page FAR *p)
 {
     if (p->dirty) {
@@ -77,7 +126,16 @@ static HR page_out(struct cfb FAR *c, struct page FAR *p)
 #define P_WRITE 1       /* it will be changed */
 #define P_NEW   2       /* what is in the file does not matter */
 
-/** @brief A table's sector in memory. It stays there until the next call only. */
+/**
+ * @brief Gets a sector of a table into memory, through the cache. It is good
+ * until the next call only, as that can put another sector in its place.
+ * @param c the compound file
+ * @param sec the sector
+ * @param how P_READ, P_WRITE when it will be changed, or P_NEW when it is to be
+ *         zeros, whatever is in the file
+ * @param buf receives the address of its 512 bytes
+ * @return OK, E_READFAULT for a sector no file has, E_MEMORY, or the io's error
+ */
 static HR page(struct cfb FAR *c, u32 sec, int how, u8 FAR * FAR *buf)
 {
     struct page FAR *p = 0;
@@ -118,7 +176,12 @@ static HR page(struct cfb FAR *c, u32 sec, int how, u8 FAR * FAR *buf)
     return OK;
 }
 
-/** @brief A sector's page is not needed any more. */
+/**
+ * @brief Forgets a sector's page without writing it, as the sector is not
+ * needed any more.
+ * @param c the compound file
+ * @param sec the sector
+ */
 static void page_drop(struct cfb FAR *c, u32 sec)
 {
     int i;
@@ -132,6 +195,13 @@ static void page_drop(struct cfb FAR *c, u32 sec)
 
 /* ---- the sector table ---- */
 
+/**
+ * @brief Is a sector part of the state that is to be kept, between cfb_begin
+ * and cfb_end?
+ * @param c the compound file
+ * @param s the sector
+ * @return 1 when it is, and must not be written to, else 0
+ */
 static int is_old(struct cfb FAR *c, u32 s)
 {
     u8 FAR *b;
@@ -140,7 +210,13 @@ static int is_old(struct cfb FAR *c, u32 s)
     return b[(unsigned)(s & 0x7FFF) >> 3] >> (s & 7) & 1;
 }
 
-/** @brief Where the table's sector number i is. */
+/**
+ * @brief Looks up in which sector of the file a part of the sector table is.
+ * @param c the compound file
+ * @param i which part, each for 128 sectors
+ * @param s receives the sector
+ * @return OK, or E_READFAULT when the table has no such part
+ */
 static HR fat_sect(struct cfb FAR *c, u32 i, u32 FAR *s)
 {
     u8 FAR *b;
@@ -158,6 +234,14 @@ static HR fat_sect(struct cfb FAR *c, u32 i, u32 FAR *s)
     return OK;
 }
 
+/**
+ * @brief Reads a sector's entry in the sector table: which sector follows it.
+ * @param c the compound file
+ * @param n the sector
+ * @param v receives the entry: the next sector, CHAIN_END, or NONE for a free
+ *         one
+ * @return OK or an error
+ */
 static HR fat_get(struct cfb FAR *c, u32 n, u32 FAR *v)
 {
     u32 s;
@@ -168,6 +252,13 @@ static HR fat_get(struct cfb FAR *c, u32 n, u32 FAR *v)
     return OK;
 }
 
+/**
+ * @brief Writes a sector's entry in the sector table.
+ * @param c the compound file
+ * @param n the sector
+ * @param v the entry: the next sector, CHAIN_END, or NONE to free it
+ * @return OK or an error
+ */
 static HR fat_set(struct cfb FAR *c, u32 n, u32 v)
 {
     u32 s;
@@ -180,7 +271,12 @@ static HR fat_set(struct cfb FAR *c, u32 n, u32 v)
     return OK;
 }
 
-/** @brief Room for the DIFAT's sector numbers. */
+/**
+ * @brief Makes room in memory for the list of the DIFAT's sectors.
+ * @param c the compound file
+ * @param n how many sectors it must have room for
+ * @return OK, E_FULL for more than any file has, or E_MEMORY
+ */
 static HR difs_room(struct cfb FAR *c, u32 n)
 {
     u32 FAR *p, i;
@@ -199,8 +295,15 @@ static HR difs_room(struct cfb FAR *c, u32 n)
     return OK;
 }
 
-/** @brief The table's sector number i is at s from now on (i at most one more
- * than there are; a DIFAT sector for it is there). */
+/**
+ * @brief Notes in which sector a part of the sector table is from now on: in
+ * the header's list, or in the DIFAT.
+ * @param c the compound file
+ * @param i which part, at most one more than there are; the DIFAT sector for it
+ *         is there
+ * @param s the sector
+ * @return OK or an error
+ */
 static HR fat_place(struct cfb FAR *c, u32 i, u32 s)
 {
     u8 FAR *b;
@@ -215,7 +318,12 @@ static HR fat_place(struct cfb FAR *c, u32 i, u32 s)
     return OK;
 }
 
-/** @brief A new DIFAT sector at s, behind those there are. */
+/**
+ * @brief Adds a sector to the DIFAT's end.
+ * @param c the compound file
+ * @param s the sector, which is free
+ * @return OK or an error
+ */
 static HR dif_add(struct cfb FAR *c, u32 s)
 {
     u8 FAR *b;
@@ -235,7 +343,12 @@ static HR dif_add(struct cfb FAR *c, u32 s)
     return OK;
 }
 
-/** @brief The table grows by a sector, the first of those it is to tell of. */
+/**
+ * @brief Makes the sector table longer by one sector, for 128 more. It is the
+ * first of those it tells of; a DIFAT sector, if one is needed, the second.
+ * @param c the compound file
+ * @return OK, E_FULL at 2 GB, or another error
+ */
 static HR fat_grow(struct cfb FAR *c)
 {
     u32 s = c->nfat << 7, i = c->nfat;
@@ -257,7 +370,13 @@ static HR fat_grow(struct cfb FAR *c)
     return OK;
 }
 
-/** @brief A free sector: the first. It is the end of a chain now. */
+/**
+ * @brief Takes the first free sector. It is the end of a chain from now on.
+ * Sectors of the state to be kept do not count as free.
+ * @param c the compound file
+ * @param out receives the sector
+ * @return OK, E_FULL, or another error
+ */
 static HR sect_new(struct cfb FAR *c, u32 FAR *out)
 {
     u32 n, s;
@@ -281,7 +400,15 @@ static HR sect_new(struct cfb FAR *c, u32 FAR *out)
 
 /* ---- chains ---- */
 
-/** @brief The sector at an index of a chain; CHAIN_END when it is shorter. */
+/**
+ * @brief Finds the sector at an index of a chain, from where the chain was used
+ * last if possible.
+ * @param c the compound file
+ * @param h the chain, which remembers the place
+ * @param index the index
+ * @param out receives the sector, or CHAIN_END when the chain is shorter
+ * @return OK, or E_READFAULT when the chain is damaged or goes round in circles
+ */
 static HR chain_at(struct cfb FAR *c, struct chain FAR *h, u32 index, u32 FAR *out)
 {
     u32 s, i;
@@ -322,7 +449,12 @@ static HR chain_at(struct cfb FAR *c, struct chain FAR *h, u32 index, u32 FAR *o
     return OK;
 }
 
-/** @brief The chain from s on is free. */
+/**
+ * @brief Frees all sectors of a chain from one on.
+ * @param c the compound file
+ * @param s the first of them, or CHAIN_END for none
+ * @return OK or an error
+ */
 static HR chain_free(struct cfb FAR *c, u32 s)
 {
     u32 v, n = 0;
@@ -338,7 +470,14 @@ static HR chain_free(struct cfb FAR *c, u32 s)
     return OK;
 }
 
-/** @brief One more sector at a chain's end, whose index is index. */
+/**
+ * @brief Adds a sector to a chain's end.
+ * @param c the compound file
+ * @param h the chain
+ * @param index how many sectors it has, the index of the new one
+ * @param out receives the sector
+ * @return OK, E_FULL, or another error
+ */
 static HR chain_add(struct cfb FAR *c, struct chain FAR *h, u32 index, u32 FAR *out)
 {
     u32 s, last;
@@ -359,8 +498,16 @@ static HR chain_add(struct cfb FAR *c, struct chain FAR *h, u32 index, u32 FAR *
     return OK;
 }
 
-/** @brief The sector at an index, to be written to: another in its place if
- * it is one of the state to be kept, with what is in it if keep. */
+/**
+ * @brief Finds the sector at an index of a chain that is to be written to. When
+ * it is one of the state to be kept, another takes its place in the chain.
+ * @param c the compound file
+ * @param h the chain; its start can be another afterwards
+ * @param index the index
+ * @param keep 1 to copy what is in the sector, 0 when all of it will be written
+ * @param out receives the sector
+ * @return OK, E_READFAULT when the chain is shorter, or another error
+ */
 static HR chain_own(struct cfb FAR *c, struct chain FAR *h, u32 index, int keep, u32 FAR *out)
 {
     u32 s, n, prev, next;
@@ -406,7 +553,15 @@ static HR chain_own(struct cfb FAR *c, struct chain FAR *h, u32 index, int keep,
     return OK;
 }
 
-/** @brief The sectors of n bytes at at, none of them one to be kept. */
+/**
+ * @brief Sees to it that bytes of a chain can be written to: none of their
+ * sectors is one of the state to be kept afterwards.
+ * @param c the compound file
+ * @param h the chain
+ * @param at the place of the bytes in it
+ * @param n how many, at least 1
+ * @return OK or an error
+ */
 static HR own_data(struct cfb FAR *c, struct chain FAR *h, u32 at, u32 n)
 {
     u32 i, t, a = at / SECT, b = (at + n - 1) / SECT;
@@ -427,8 +582,18 @@ static HR own_data(struct cfb FAR *c, struct chain FAR *h, u32 at, u32 n)
     return OK;
 }
 
-/** @brief A chain's data. All of it is there (cfb_length). Its start can be
- * another afterwards, between cfb_begin and cfb_end. */
+/**
+ * @brief Reads or writes a chain's data, straight between the file and buf. The
+ * chain must be long enough (cfb_length). Between cfb_begin and cfb_end its
+ * start can be another afterwards.
+ * @param c the compound file
+ * @param h the chain
+ * @param at the place in it
+ * @param buf the data, or where it goes
+ * @param n how many bytes
+ * @param write 1 to write, 0 to read
+ * @return OK or an error
+ */
 HR cfb_rw(struct cfb FAR *c, struct chain FAR *h, u32 at, void FAR *buf, u32 n, int write)
 {
     u8 FAR *p = (u8 FAR *)buf;
@@ -460,6 +625,14 @@ HR cfb_rw(struct cfb FAR *c, struct chain FAR *h, u32 at, void FAR *buf, u32 n, 
     return OK;
 }
 
+/**
+ * @brief Writes zeros into a chain.
+ * @param c the compound file
+ * @param h the chain
+ * @param from the place of the first
+ * @param to the place behind the last
+ * @return OK or an error
+ */
 static HR zeros(struct cfb FAR *c, struct chain FAR *h, u32 from, u32 to)
 {
     static const u8 zero[SECT] = { 0 };
@@ -473,8 +646,17 @@ static HR zeros(struct cfb FAR *c, struct chain FAR *h, u32 from, u32 to)
     return OK;
 }
 
-/** @brief A chain for to bytes instead of from. What is new is 0 up to clear,
- * and in the last sector behind to; the rest is for the caller to write. */
+/**
+ * @brief Makes a chain longer or shorter. New data is zeros up to clear, and
+ * behind to in the last sector; the rest is for the caller to write.
+ * @param c the compound file
+ * @param h the chain
+ * @param from the bytes it is for now
+ * @param to the bytes it is to be for
+ * @param clear how far the caller wants zeros
+ * @return OK, E_FULL when there is no room, then the chain is as it was, or
+ *         another error
+ */
 HR cfb_length(struct cfb FAR *c, struct chain FAR *h, u32 from, u32 to, u32 clear)
 {
     u32 a = (from + SECT - 1) / SECT, b = (to + SECT - 1) / SECT, s, i;
@@ -521,6 +703,15 @@ HR cfb_length(struct cfb FAR *c, struct chain FAR *h, u32 from, u32 to, u32 clea
 
 /* ---- small streams: pieces of 64 bytes, a table of their own ---- */
 
+/**
+ * @brief Reads the entry of a 64-byte piece in the small streams' table: which
+ * piece follows it.
+ * @param c the compound file
+ * @param n the piece
+ * @param v receives the entry: the next piece, CHAIN_END, or NONE for a free
+ *         one
+ * @return OK, or E_READFAULT when the table is too short
+ */
 static HR mini_get(struct cfb FAR *c, u32 n, u32 FAR *v)
 {
     u32 s;
@@ -535,6 +726,13 @@ static HR mini_get(struct cfb FAR *c, u32 n, u32 FAR *v)
     return OK;
 }
 
+/**
+ * @brief Writes the entry of a 64-byte piece in the small streams' table.
+ * @param c the compound file
+ * @param n the piece
+ * @param v the entry: the next piece, CHAIN_END, or NONE to free it
+ * @return OK or an error
+ */
 static HR mini_set(struct cfb FAR *c, u32 n, u32 v)
 {
     u32 s;
@@ -549,6 +747,13 @@ static HR mini_set(struct cfb FAR *c, u32 n, u32 v)
 
 static HR root_entry(struct cfb FAR *c);
 
+/**
+ * @brief Takes the first free 64-byte piece, and makes the table and the small
+ * streams' data longer for it when they have to be.
+ * @param c the compound file
+ * @param out receives the piece, which is the end of a chain now
+ * @return OK, E_FULL, or another error
+ */
 static HR mini_new(struct cfb FAR *c, u32 FAR *out)
 {
     u32 n, v, s, need;
@@ -580,6 +785,13 @@ static HR mini_new(struct cfb FAR *c, u32 FAR *out)
     return OK;
 }
 
+/**
+ * @brief Frees all 64-byte pieces of a small stream from one on. The small
+ * streams' data is then made as short as it can be.
+ * @param c the compound file
+ * @param s the first of them, or CHAIN_END for none
+ * @return OK or an error
+ */
 static HR mini_free(struct cfb FAR *c, u32 s)
 {
     u32 v, n = 0;
@@ -606,6 +818,14 @@ static HR mini_free(struct cfb FAR *c, u32 s)
     return OK;
 }
 
+/**
+ * @brief Finds the 64-byte piece at an index of a small stream.
+ * @param c the compound file
+ * @param start the stream's first piece
+ * @param index the index
+ * @param out receives the piece
+ * @return OK, or E_READFAULT when the stream is shorter or damaged
+ */
 static HR mini_at(struct cfb FAR *c, u32 start, u32 index, u32 FAR *out)
 {
     u32 n = 0;
@@ -620,6 +840,16 @@ static HR mini_at(struct cfb FAR *c, u32 start, u32 index, u32 FAR *out)
     return OK;
 }
 
+/**
+ * @brief Reads or writes a small stream's data, which must be long enough.
+ * @param c the compound file
+ * @param start the stream's first piece
+ * @param at the place in the stream
+ * @param buf the data, or where it goes
+ * @param n how many bytes
+ * @param write 1 to write, 0 to read
+ * @return OK or an error
+ */
 static HR mini_rw(struct cfb FAR *c, u32 start, u32 at, u8 FAR *buf, u32 n, int write)
 {
     u32 s, k, first = c->root.start;
@@ -643,7 +873,14 @@ static HR mini_rw(struct cfb FAR *c, u32 start, u32 at, u8 FAR *buf, u32 n, int 
     return c->root.start != first ? root_entry(c) : OK;
 }
 
-/** @brief A small stream's length changed; *start its first piece. */
+/**
+ * @brief Makes a small stream longer, with zeros, or shorter.
+ * @param c the compound file
+ * @param start its first piece, which can be another afterwards
+ * @param from its length now
+ * @param to the length it is to have
+ * @return OK or an error
+ */
 static HR mini_length(struct cfb FAR *c, u32 FAR *start, u32 from, u32 to)
 {
     static const u8 zero[64] = { 0 };
@@ -698,6 +935,15 @@ static HR mini_length(struct cfb FAR *c, u32 FAR *start, u32 from, u32 to)
 #define RED     0
 #define BLACK   1
 
+/**
+ * @brief Gets a directory entry into memory, until the next call that uses a
+ * page.
+ * @param c the compound file
+ * @param i the entry's number
+ * @param how P_READ, or P_WRITE when it will be changed
+ * @param p receives the address of its 128 bytes
+ * @return OK, E_READFAULT when there is no such entry, or another error
+ */
 static HR dent(struct cfb FAR *c, u32 i, int how, u8 FAR * FAR *p)
 {
     u32 s;
@@ -715,6 +961,14 @@ static HR dent(struct cfb FAR *c, u32 i, int how, u8 FAR * FAR *p)
     return OK;
 }
 
+/**
+ * @brief Reads a 32-bit field of a directory entry.
+ * @param c the compound file
+ * @param i the entry's number
+ * @param field the field's offset, D_
+ * @param v receives the value
+ * @return OK or an error
+ */
 static HR dent_get(struct cfb FAR *c, u32 i, int field, u32 FAR *v)
 {
     u8 FAR *p;
@@ -723,6 +977,14 @@ static HR dent_get(struct cfb FAR *c, u32 i, int field, u32 FAR *v)
     return OK;
 }
 
+/**
+ * @brief Writes a 32-bit field of a directory entry, if it has another value.
+ * @param c the compound file
+ * @param i the entry's number
+ * @param field the field's offset, D_
+ * @param v the value
+ * @return OK or an error
+ */
 static HR dent_set(struct cfb FAR *c, u32 i, int field, u32 v)
 {
     u8 FAR *p;
@@ -734,13 +996,22 @@ static HR dent_set(struct cfb FAR *c, u32 i, int field, u32 v)
     return OK;
 }
 
-/** @brief The root's entry says where the small streams are. */
+/**
+ * @brief Writes into the root's entry where the small streams' data is, and how
+ * long.
+ * @param c the compound file
+ * @return OK or an error
+ */
 static HR root_entry(struct cfb FAR *c)
 {
     TRY(dent_set(c, 0, D_SIZE, c->rootsize));
     return dent_set(c, 0, D_START, c->rootsize ? c->root.start : CHAIN_END);
 }
 
+/**
+ * @brief Makes a directory entry a free one.
+ * @param p its 128 bytes
+ */
 static void dent_clear(u8 FAR *p)
 {
     fzero(p, 128);
@@ -749,6 +1020,11 @@ static void dent_clear(u8 FAR *p)
     wr32(p + D_CHILD, NONE);
 }
 
+/**
+ * @brief Makes the directory longer by a sector: four free entries.
+ * @param c the compound file
+ * @return OK or an error
+ */
 static HR dir_grow(struct cfb FAR *c)
 {
     u32 s;
@@ -762,6 +1038,13 @@ static HR dir_grow(struct cfb FAR *c)
     return OK;
 }
 
+/**
+ * @brief Finds the first free directory entry. It stays free until its type is
+ * set.
+ * @param c the compound file
+ * @param out receives its number
+ * @return OK or an error
+ */
 static HR dent_new(struct cfb FAR *c, u32 FAR *out)
 {
     u32 i;
@@ -780,10 +1063,22 @@ static HR dent_new(struct cfb FAR *c, u32 FAR *out)
 
 /* ---- names ---- */
 
+/**
+ * @brief Changes a letter a to z into its capital.
+ * @param ch the character
+ * @return the capital, or the character as it is
+ */
 static int up(int ch) { return ch >= 'a' && ch <= 'z' ? ch - 32 : ch; }
 
-/** @brief The order of names in a file's trees: shorter ones first, then by
- * their letters as capitals (a-z only, as Microsoft's). */
+/**
+ * @brief Compares two names as they are ordered in a file's trees: shorter ones
+ * first, then by their letters as capitals (a to z only, as Microsoft's library
+ * does).
+ * @param a the one
+ * @param b the other
+ * @return less than 0, 0, or more than 0, as a comes before b, is the same, or
+ *         comes after it
+ */
 int name_cmp(const char FAR *a, const char FAR *b)
 {
     int i, la, lb;
@@ -799,6 +1094,12 @@ int name_cmp(const char FAR *a, const char FAR *b)
     return 0;
 }
 
+/**
+ * @brief Reads the name of a directory entry. A character that has more than 8
+ * bits becomes a question mark.
+ * @param p the entry
+ * @param name receives the name, NAMELEN bytes at most
+ */
 static void name_get(const u8 FAR *p, char FAR *name)
 {
     int i, n = rd16(p + D_CB) / 2 - 1;
@@ -813,6 +1114,11 @@ static void name_get(const u8 FAR *p, char FAR *name)
     name[i] = 0;
 }
 
+/**
+ * @brief Writes a directory entry's name.
+ * @param p the entry
+ * @param name the name; what is beyond 31 characters is left out
+ */
 static void name_put(u8 FAR *p, const char FAR *name)
 {
     int i;
@@ -822,7 +1128,14 @@ static void name_put(u8 FAR *p, const char FAR *name)
     wr16(p + D_CB, (u16)(i * 2 + 2));
 }
 
-/** @brief Name against entry i's. */
+/**
+ * @brief Compares a name with that of a directory entry.
+ * @param c the compound file
+ * @param name the name
+ * @param i the entry's number
+ * @param r receives name_cmp's result
+ * @return OK or an error
+ */
 static HR cmp_entry(struct cfb FAR *c, const char FAR *name, u32 i, int FAR *r)
 {
     char n[NAMELEN];
@@ -836,6 +1149,16 @@ static HR cmp_entry(struct cfb FAR *c, const char FAR *name, u32 i, int FAR *r)
 /* ---- the trees: red and black, grown from above (Sedgewick). The
  * storage's entry stands for the tree's head, its child for the head's. ---- */
 
+/**
+ * @brief Tells on which side of an entry a name belongs in the tree.
+ * @param c the compound file
+ * @param dir the storage whose tree it is; its entry stands for the tree's head
+ * @param x the entry
+ * @param name the name
+ * @param field receives the field to go on with: D_LEFT, D_RIGHT, or D_CHILD at
+ *         the head
+ * @return OK or an error
+ */
 static HR side(struct cfb FAR *c, u32 dir, u32 x, const char FAR *name, int FAR *field)
 {
     int r;
@@ -848,6 +1171,13 @@ static HR side(struct cfb FAR *c, u32 dir, u32 x, const char FAR *name, int FAR 
     return OK;
 }
 
+/**
+ * @brief Reads an entry's colour.
+ * @param c the compound file
+ * @param i the entry's number, or NONE
+ * @param col receives RED or BLACK; BLACK for NONE
+ * @return OK or an error
+ */
 static HR color_get(struct cfb FAR *c, u32 i, int FAR *col)
 {
     u8 FAR *p;
@@ -859,6 +1189,13 @@ static HR color_get(struct cfb FAR *c, u32 i, int FAR *col)
     return OK;
 }
 
+/**
+ * @brief Sets an entry's colour, if it is another.
+ * @param c the compound file
+ * @param i the entry's number
+ * @param col RED or BLACK
+ * @return OK or an error
+ */
 static HR color_set(struct cfb FAR *c, u32 i, int col)
 {
     u8 FAR *p;
@@ -870,8 +1207,16 @@ static HR color_set(struct cfb FAR *c, u32 i, int col)
     return OK;
 }
 
-/** @brief The child of y's on name's side turned with its own. @param top which
- * is on top now */
+/**
+ * @brief Turns a part of the tree: the child of y on the name's side changes
+ * places with its own child on that side.
+ * @param c the compound file
+ * @param dir the storage whose tree it is
+ * @param y the entry above the two
+ * @param name the name that tells the sides
+ * @param top receives the entry that is the upper of the two now
+ * @return OK or an error
+ */
 static HR rotate(struct cfb FAR *c, u32 dir, u32 y, const char FAR *name, u32 FAR *top)
 {
     u32 k, g, t;
@@ -889,6 +1234,19 @@ static HR rotate(struct cfb FAR *c, u32 dir, u32 y, const char FAR *name, u32 FA
     return OK;
 }
 
+/**
+ * @brief Keeps the tree balanced on the way down to where an entry is added: x
+ * becomes red and its children black, and when x's parent is red too, the tree
+ * is turned there.
+ * @param c the compound file
+ * @param dir the storage whose tree it is
+ * @param gg x's parent's parent's parent
+ * @param g x's parent's parent
+ * @param p x's parent
+ * @param x the entry; receives the one that is in its place afterwards
+ * @param name the name that is added
+ * @return OK or an error
+ */
 static HR balance(struct cfb FAR *c, u32 dir, u32 gg, u32 g, u32 p, u32 FAR *x, const char FAR *name)
 {
     u32 k;
@@ -916,7 +1274,14 @@ static HR balance(struct cfb FAR *c, u32 dir, u32 gg, u32 g, u32 p, u32 FAR *x, 
     return color_set(c, k, BLACK);
 }
 
-/** @brief Entry n, which has its name, into dir's tree. */
+/**
+ * @brief Puts an entry into a storage's tree.
+ * @param c the compound file
+ * @param dir the storage
+ * @param n the entry's number, which has its name already
+ * @param name its name
+ * @return OK or an error
+ */
 static HR tree_add(struct cfb FAR *c, u32 dir, u32 n, const char FAR *name)
 {
     u32 x = dir, p = dir, g = dir, gg = dir, k, steps = 0;
@@ -945,8 +1310,15 @@ static HR tree_add(struct cfb FAR *c, u32 dir, u32 n, const char FAR *name)
     return balance(c, dir, gg, g, p, &x, name);
 }
 
-/** @brief Entry n out of dir's tree. What takes its place is black; the tree is
- * not balanced again (nor is it by Microsoft's). */
+/**
+ * @brief Takes an entry out of a storage's tree. What takes its place is black;
+ * the tree is not balanced again (Microsoft's library does not do it either).
+ * @param c the compound file
+ * @param dir the storage
+ * @param n the entry's number
+ * @param name its name
+ * @return OK, E_NOTFOUND when it is not in the tree, or another error
+ */
 static HR tree_del(struct cfb FAR *c, u32 dir, u32 n, const char FAR *name)
 {
     u32 x = dir, p, l, r, take, steps = 0;
@@ -994,6 +1366,14 @@ static HR tree_del(struct cfb FAR *c, u32 dir, u32 n, const char FAR *name)
 
 /* ---- the store ---- */
 
+/**
+ * @brief The store's find: looks for an element by its name.
+ * @param s the compound file
+ * @param dir the storage it is in
+ * @param name the name
+ * @param e receives the element
+ * @return OK, E_NOTFOUND, or another error
+ */
 static HR c_find(struct store FAR *s, eid dir, const char FAR *name, eid FAR *e)
 {
     struct cfb FAR *c = (struct cfb FAR *)s;
@@ -1013,6 +1393,14 @@ static HR c_find(struct store FAR *s, eid dir, const char FAR *name, eid FAR *e)
     return E_NOTFOUND;
 }
 
+/**
+ * @brief The store's after: the next element in the order of names.
+ * @param s the compound file
+ * @param dir the storage
+ * @param name the name the element is to come after, or 0 for the first of all
+ * @param e receives the element
+ * @return OK, E_NOTFOUND behind the last one, or another error
+ */
 static HR c_after(struct store FAR *s, eid dir, const char FAR *name, eid FAR *e)
 {
     struct cfb FAR *c = (struct cfb FAR *)s;
@@ -1034,6 +1422,16 @@ static HR c_after(struct store FAR *s, eid dir, const char FAR *name, eid FAR *e
     return OK;
 }
 
+/**
+ * @brief The store's create: makes an empty element. A storage gets the time it
+ * is now.
+ * @param s the compound file
+ * @param dir the storage it is to be in
+ * @param name its name
+ * @param type T_STORAGE or T_STREAM
+ * @param e receives the element, or the one that has the name already
+ * @return OK, E_EXISTS, or another error
+ */
 static HR c_create(struct store FAR *s, eid dir, const char FAR *name, int type, eid FAR *e)
 {
     struct cfb FAR *c = (struct cfb FAR *)s;
@@ -1059,7 +1457,12 @@ static HR c_create(struct store FAR *s, eid dir, const char FAR *name, int type,
     return h;
 }
 
-/** @brief An entry and what it has, free. */
+/**
+ * @brief Frees a directory entry, and the data when it is a stream's.
+ * @param c the compound file
+ * @param i the entry's number, which is out of its tree
+ * @return OK or an error
+ */
 static HR dent_free(struct cfb FAR *c, u32 i)
 {
     u8 FAR *p;
@@ -1076,8 +1479,14 @@ static HR dent_free(struct cfb FAR *c, u32 i)
     return OK;
 }
 
-/** @brief All in a storage, free. Without recursion, for small stacks: always
- * down to an entry with nothing below it. */
+/**
+ * @brief Frees everything in a storage. It goes down to an entry with nothing
+ * below it again and again, instead of calling itself, as programs' stacks are
+ * small.
+ * @param c the compound file
+ * @param dir the storage
+ * @return OK or an error
+ */
 static HR c_empty(struct cfb FAR *c, u32 dir)
 {
     u32 steps = 0, x, k, up;
@@ -1109,6 +1518,13 @@ static HR c_empty(struct cfb FAR *c, u32 dir)
     }
 }
 
+/**
+ * @brief The store's remove: deletes an element, with all that is in it.
+ * @param s the compound file
+ * @param dir the storage it is in
+ * @param e the element
+ * @return OK or an error
+ */
 static HR c_remove(struct store FAR *s, eid dir, eid e)
 {
     struct cfb FAR *c = (struct cfb FAR *)s;
@@ -1121,6 +1537,14 @@ static HR c_remove(struct store FAR *s, eid dir, eid e)
     return dent_free(c, (u32)e);
 }
 
+/**
+ * @brief The store's rename.
+ * @param s the compound file
+ * @param dir the storage it is in
+ * @param e the element
+ * @param name its new name
+ * @return OK, E_EXISTS when another element has the name, or another error
+ */
 static HR c_rename(struct store FAR *s, eid dir, eid e, const char FAR *name)
 {
     struct cfb FAR *c = (struct cfb FAR *)s;
@@ -1138,6 +1562,14 @@ static HR c_rename(struct store FAR *s, eid dir, eid e, const char FAR *name)
     return tree_add(c, (u32)dir, (u32)e, name);
 }
 
+/**
+ * @brief The store's get: what is known of an element.
+ * @param s the compound file
+ * @param e the element
+ * @param i receives its type, name, class, state bits, times and size (0 for a
+ *         storage)
+ * @return OK, E_READFAULT for a free entry, or another error
+ */
 static HR c_get(struct store FAR *s, eid e, struct info FAR *i)
 {
     struct cfb FAR *c = (struct cfb FAR *)s;
@@ -1153,6 +1585,14 @@ static HR c_get(struct store FAR *s, eid e, struct info FAR *i)
     return i->type ? OK : E_READFAULT;
 }
 
+/**
+ * @brief The store's set: changes what is known of an element.
+ * @param s the compound file
+ * @param e the element
+ * @param i the new values
+ * @param what which of them: I_CLSID, I_BITS, I_CTIME, I_MTIME
+ * @return OK or an error
+ */
 static HR c_set(struct store FAR *s, eid e, const struct info FAR *i, int what)
 {
     struct cfb FAR *c = (struct cfb FAR *)s;
@@ -1169,7 +1609,15 @@ static HR c_set(struct store FAR *s, eid e, const struct info FAR *i, int what)
     return OK;
 }
 
-/** @brief A stream's place and length. */
+/**
+ * @brief Looks up where a stream's data is.
+ * @param c the compound file
+ * @param e the stream
+ * @param h receives its chain, whose start is a sector, or a 64-byte piece for
+ *         a small one
+ * @param size receives its length
+ * @return OK, E_FUNCTION when it is no stream, or another error
+ */
 static HR c_where(struct cfb FAR *c, eid e, struct chain FAR *h, u32 FAR *size)
 {
     u8 FAR *p;
@@ -1183,8 +1631,14 @@ static HR c_where(struct cfb FAR *c, eid e, struct chain FAR *h, u32 FAR *size)
     return OK;
 }
 
-/** @brief The chain of the stream used last is remembered: reading on in a long
- * one does not begin at its start each time. */
+/**
+ * @brief Remembers the chain of the long stream that was used last, so that
+ * reading on does not begin at its start each time.
+ * @param c the compound file
+ * @param h the stream's chain, as c_where gives it
+ * @return the chain to use, with the place where it was used last if it is the
+ *         same stream
+ */
 static struct chain FAR *c_last(struct cfb FAR *c, struct chain FAR *h)
 {
     if (c->last.start != h->start || c->last.start >= SECT_MAX)
@@ -1192,6 +1646,16 @@ static struct chain FAR *c_last(struct cfb FAR *c, struct chain FAR *h)
     return &c->last;
 }
 
+/**
+ * @brief The store's read: a stream's data.
+ * @param s the compound file
+ * @param e the stream
+ * @param at the place in it
+ * @param buf receives the data
+ * @param n how many bytes are wanted
+ * @param got receives how many there were
+ * @return OK, also at the end, or an error
+ */
 static HR c_read(struct store FAR *s, eid e, u32 at, void FAR *buf, u32 n, u32 FAR *got)
 {
     struct cfb FAR *c = (struct cfb FAR *)s;
@@ -1209,7 +1673,16 @@ static HR c_read(struct store FAR *s, eid e, u32 at, void FAR *buf, u32 n, u32 F
     return OK;
 }
 
-/** @brief A stream's length. What is new is 0, up to clear at least. */
+/**
+ * @brief Changes a stream's length, and moves its data when it becomes a small
+ * one or a long one by that. New data is zeros up to clear at least.
+ * @param s the compound file
+ * @param e the stream
+ * @param to the length it is to have
+ * @param clear how far the caller wants zeros; what is behind it the caller
+ *         will write
+ * @return OK, E_FULL, E_MEMORY, or another error
+ */
 static HR stream_length(struct store FAR *s, eid e, u32 to, u32 clear)
 {
     struct cfb FAR *c = (struct cfb FAR *)s;
@@ -1268,11 +1741,28 @@ static HR stream_length(struct store FAR *s, eid e, u32 to, u32 clear)
     return dent_set(c, (u32)e, D_SIZE, to);
 }
 
+/**
+ * @brief The store's resize: changes a stream's length. What is new is zeros.
+ * @param s the compound file
+ * @param e the stream
+ * @param to the length it is to have
+ * @return OK or an error
+ */
 static HR c_resize(struct store FAR *s, eid e, u32 to)
 {
     return stream_length(s, e, to, to);
 }
 
+/**
+ * @brief The store's write: a stream's data. The stream is made longer when it
+ * has to be, with zeros in between.
+ * @param s the compound file
+ * @param e the stream
+ * @param at the place in it
+ * @param buf the data
+ * @param n how many bytes
+ * @return OK, E_FULL, or another error
+ */
 static HR c_write(struct store FAR *s, eid e, u32 at, const void FAR *buf, u32 n)
 {
     struct cfb FAR *c = (struct cfb FAR *)s;
@@ -1304,6 +1794,12 @@ static const struct storeops cfb_ops = {
 
 /* ---- as a whole ---- */
 
+/**
+ * @brief Sets up the structure of a compound file about which nothing is known
+ * yet.
+ * @param c receives it
+ * @param io what the file is on
+ */
 static void init(struct cfb FAR *c, struct io FAR *io)
 {
     fzero(c, sizeof *c);
@@ -1315,6 +1811,10 @@ static void init(struct cfb FAR *c, struct io FAR *io)
     c->dif = CHAIN_END;
 }
 
+/**
+ * @brief Frees the list of the DIFAT's sectors.
+ * @param c the compound file
+ */
 static void difs_drop(struct cfb FAR *c)
 {
     mem_free(c->difs);
@@ -1322,6 +1822,11 @@ static void difs_drop(struct cfb FAR *c)
     c->maxdifs = c->ndif = 0;
 }
 
+/**
+ * @brief Forgets which sectors belong to the state that was to be kept: changes
+ * are made in place again.
+ * @param c the compound file
+ */
 static void old_drop(struct cfb FAR *c)
 {
     int i;
@@ -1332,6 +1837,10 @@ static void old_drop(struct cfb FAR *c)
     c->cow = 0;
 }
 
+/**
+ * @brief Frees the memory of a compound file. Nothing is written.
+ * @param c the compound file
+ */
 void cfb_close(struct cfb FAR *c)
 {
     int i;
@@ -1343,6 +1852,11 @@ void cfb_close(struct cfb FAR *c)
     old_drop(c);
 }
 
+/**
+ * @brief Writes the header, which says where everything else is.
+ * @param c the compound file
+ * @return OK, E_MEMORY, or the io's error
+ */
 static HR header_out(struct cfb FAR *c)
 {
     u8 FAR *b = (u8 FAR *)mem_get(SECT);
@@ -1371,6 +1885,13 @@ static HR header_out(struct cfb FAR *c)
     return h;
 }
 
+/**
+ * @brief Makes a new compound file with an empty root. What was in the file is
+ * lost. Only cfb_flush makes it complete.
+ * @param c receives the compound file
+ * @param io what it is on
+ * @return OK or an error
+ */
 HR cfb_create(struct cfb FAR *c, struct io FAR *io)
 {
     u8 FAR *p;
@@ -1390,7 +1911,13 @@ HR cfb_create(struct cfb FAR *c, struct io FAR *io)
     return OK;
 }
 
-/** @brief The header, the DIFAT, the directory's length and its root. */
+/**
+ * @brief Reads the header, the DIFAT, the directory's length and the root's
+ * entry.
+ * @param c the compound file, set up by init
+ * @return OK, E_HEADER when it is none, E_OLDFORMAT or E_OLDDLL for a version
+ *         that is not read, or another error
+ */
 static HR load(struct cfb FAR *c)
 {
     u8 FAR *b = (u8 FAR *)mem_get(SECT), FAR *p;
@@ -1462,6 +1989,12 @@ static HR load(struct cfb FAR *c)
     return OK;
 }
 
+/**
+ * @brief Opens a compound file.
+ * @param c receives the compound file; nothing is to be closed after an error
+ * @param io what it is on
+ * @return OK or load's error
+ */
 HR cfb_open(struct cfb FAR *c, struct io FAR *io)
 {
     HR h;
@@ -1472,7 +2005,11 @@ HR cfb_open(struct cfb FAR *c, struct io FAR *io)
     return h;
 }
 
-/** @brief The file ends behind the last sector in use. */
+/**
+ * @brief Makes the file end behind the last sector in use.
+ * @param c the compound file
+ * @return OK or an error
+ */
 static HR trim(struct cfb FAR *c)
 {
     u32 n, v, to;
@@ -1489,6 +2026,12 @@ static HR trim(struct cfb FAR *c)
     return OK;
 }
 
+/**
+ * @brief Writes all changed pages, in the order they have in the file, which is
+ * quicker on a disk.
+ * @param c the compound file
+ * @return OK or the io's error
+ */
 static HR pages_out(struct cfb FAR *c)
 {
     for (;;) {                              /* in the file's order: disks like it */
@@ -1503,6 +2046,13 @@ static HR pages_out(struct cfb FAR *c)
     }
 }
 
+/**
+ * @brief Writes what is not in the file yet: changed pages, the file's length,
+ * the header.
+ * @param c the compound file
+ * @param hard 1 to have the io write its own buffers, too
+ * @return OK or an error
+ */
 HR cfb_flush(struct cfb FAR *c, int hard)
 {
     if (c->changed) {
@@ -1514,6 +2064,10 @@ HR cfb_flush(struct cfb FAR *c, int hard)
     return hard ? c->io->flush(c->io) : OK;
 }
 
+/**
+ * @brief Forgets all cached pages without writing them.
+ * @param c the compound file
+ */
 static void pages_drop(struct cfb FAR *c)
 {
     int i;
@@ -1526,11 +2080,12 @@ static void pages_drop(struct cfb FAR *c)
 }
 
 /**
- * @brief From now on changes are made beside the state the file is in.
- *
- * The sectors of that state are noted; the sector table and the DIFAT move at
- * once, as a whole, to free sectors, so that they can be written to without
- * asking. Everything else moves when it is written to (chain_own).
+ * @brief From now on changes are made beside the state the file is in. The
+ * sectors of that state are noted; the sector table and the DIFAT move to free
+ * sectors at once, as a whole, so that they can be written to without asking.
+ * Everything else moves when it is written to (chain_own).
+ * @param c the compound file
+ * @return OK, or an error: then nothing has begun
  */
 HR cfb_begin(struct cfb FAR *c)
 {
@@ -1620,6 +2175,15 @@ HR cfb_begin(struct cfb FAR *c)
     return h;
 }
 
+/**
+ * @brief Makes the changes since cfb_begin the file's state, in one step: the
+ * write of the header. When something fails before that, the file still has the
+ * old state, and cfb_abort goes back to it.
+ * @param c the compound file
+ * @param hard 1 to have the io write its own buffers before and after the
+ *         header
+ * @return OK or an error
+ */
 HR cfb_end(struct cfb FAR *c, int hard)
 {
     TRY(pages_out(c));
@@ -1637,6 +2201,11 @@ HR cfb_end(struct cfb FAR *c, int hard)
     return OK;
 }
 
+/**
+ * @brief Gives up the changes since cfb_begin: the file is as it was then.
+ * @param c the compound file
+ * @return OK or an error of reading it again
+ */
 HR cfb_abort(struct cfb FAR *c)
 {
     pages_drop(c);

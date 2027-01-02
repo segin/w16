@@ -26,6 +26,13 @@ struct ent {
 };
 #define ENT(e)  ((struct ent FAR *)(e))
 
+/**
+ * @brief Gives up the copy of a stream's data in the scratch file, if it has
+ * one.
+ * @param t the transaction
+ * @param e the stream's entry
+ * @return OK or the scratch file's error
+ */
 static HR data_drop(struct trans FAR *t, struct ent FAR *e)
 {
     HR h = OK;
@@ -35,7 +42,13 @@ static HR data_drop(struct trans FAR *t, struct ent FAR *e)
     return h;
 }
 
-/** @brief What is in a storage, out of memory. */
+/**
+ * @brief Frees the entries of everything in a storage, and their data in the
+ * scratch file. It finds its way back through the entries' next, instead of
+ * calling itself, as programs' stacks are small.
+ * @param t the transaction
+ * @param e the storage's entry, which stays
+ */
 static void kids_drop(struct trans FAR *t, struct ent FAR *e)
 {
     struct ent FAR *k, FAR *x;
@@ -57,6 +70,11 @@ static void kids_drop(struct trans FAR *t, struct ent FAR *e)
     e->loaded = 0;
 }
 
+/**
+ * @brief Puts an entry into its storage's list, at the place its name gives it.
+ * @param dir the storage's entry
+ * @param k the entry
+ */
 static void link_in(struct ent FAR *dir, struct ent FAR *k)
 {
     struct ent FAR * FAR *p;
@@ -65,6 +83,10 @@ static void link_in(struct ent FAR *dir, struct ent FAR *k)
     k->up = dir;
     *p = k;
 }
+/**
+ * @brief Takes an entry out of its storage's list. It is not freed.
+ * @param k the entry
+ */
 static void link_out(struct ent FAR *k)
 {
     struct ent FAR * FAR *p;
@@ -73,6 +95,13 @@ static void link_out(struct ent FAR *k)
         *p = k->next;
 }
 
+/**
+ * @brief Makes entries for everything in a storage of the tree below, if that
+ * has not been done yet.
+ * @param t the transaction
+ * @param d the storage's entry
+ * @return OK, E_MEMORY, or the error of the tree below: then there are none
+ */
 static HR load(struct trans FAR *t, struct ent FAR *d)
 {
     struct store FAR *u = t->under;
@@ -109,6 +138,13 @@ static HR load(struct trans FAR *t, struct ent FAR *d)
     return OK;
 }
 
+/**
+ * @brief Looks for a name among a storage's entries. Those that are deleted
+ * here do not count.
+ * @param d the storage's entry, which is loaded
+ * @param name the name
+ * @return the entry, or 0
+ */
 static struct ent FAR *kid(struct ent FAR *d, const char FAR *name)
 {
     struct ent FAR *k;
@@ -118,6 +154,14 @@ static struct ent FAR *kid(struct ent FAR *d, const char FAR *name)
     return 0;
 }
 
+/**
+ * @brief The store's find: looks for an element by its name.
+ * @param s the transaction
+ * @param dir the storage it is in
+ * @param name the name
+ * @param e receives the element, or 0
+ * @return OK, E_NOTFOUND, or another error
+ */
 static HR t_find(struct store FAR *s, eid dir, const char FAR *name, eid FAR *e)
 {
     struct ent FAR *k;
@@ -127,6 +171,14 @@ static HR t_find(struct store FAR *s, eid dir, const char FAR *name, eid FAR *e)
     return k ? OK : E_NOTFOUND;
 }
 
+/**
+ * @brief The store's after: the next element in the order of names.
+ * @param s the transaction
+ * @param dir the storage
+ * @param name the name the element is to come after, or 0 for the first of all
+ * @param e receives the element, or 0
+ * @return OK, E_NOTFOUND behind the last one, or another error
+ */
 static HR t_after(struct store FAR *s, eid dir, const char FAR *name, eid FAR *e)
 {
     struct ent FAR *k;
@@ -138,6 +190,11 @@ static HR t_after(struct store FAR *s, eid dir, const char FAR *name, eid FAR *e
     return k ? OK : E_NOTFOUND;
 }
 
+/**
+ * @brief Writes an entry's name.
+ * @param e the entry
+ * @param name the name; what is beyond 31 characters is left out
+ */
 static void name_set(struct ent FAR *e, const char FAR *name)
 {
     int i;
@@ -146,6 +203,16 @@ static void name_set(struct ent FAR *e, const char FAR *name)
     e->i.name[i] = 0;
 }
 
+/**
+ * @brief The store's create: makes an empty element, here only. A storage gets
+ * the time it is now.
+ * @param s the transaction
+ * @param dir the storage it is to be in
+ * @param name its name
+ * @param type T_STORAGE or T_STREAM
+ * @param e receives the element
+ * @return OK, E_EXISTS, E_MEMORY, or another error
+ */
 static HR t_create(struct store FAR *s, eid dir, const char FAR *name, int type, eid FAR *e)
 {
     struct trans FAR *t = (struct trans FAR *)s;
@@ -174,6 +241,14 @@ static HR t_create(struct store FAR *s, eid dir, const char FAR *name, int type,
     return OK;
 }
 
+/**
+ * @brief The store's remove: deletes an element with all that is in it, here
+ * only. One that is in the tree below is marked as gone until the commit.
+ * @param s the transaction
+ * @param dir the storage it is in, not used
+ * @param e the element
+ * @return OK or an error
+ */
 static HR t_remove(struct store FAR *s, eid dir, eid e)
 {
     struct trans FAR *t = (struct trans FAR *)s;
@@ -191,6 +266,14 @@ static HR t_remove(struct store FAR *s, eid dir, eid e)
     return OK;
 }
 
+/**
+ * @brief The store's rename, here only.
+ * @param s the transaction
+ * @param dir the storage it is in
+ * @param e the element
+ * @param name its new name
+ * @return OK, E_EXISTS when another element has the name, or another error
+ */
 static HR t_rename(struct store FAR *s, eid dir, eid e, const char FAR *name)
 {
     struct ent FAR *k;
@@ -207,6 +290,13 @@ static HR t_rename(struct store FAR *s, eid dir, eid e, const char FAR *name)
     return OK;
 }
 
+/**
+ * @brief The store's get: what is known of an element.
+ * @param s the transaction, not used
+ * @param e the element
+ * @param i receives it
+ * @return OK
+ */
 static HR t_get(struct store FAR *s, eid e, struct info FAR *i)
 {
     (void)s;
@@ -214,6 +304,14 @@ static HR t_get(struct store FAR *s, eid e, struct info FAR *i)
     return OK;
 }
 
+/**
+ * @brief The store's set: changes what is known of an element, here only.
+ * @param s the transaction
+ * @param e the element
+ * @param i the new values
+ * @param what which of them: I_CLSID, I_BITS, I_CTIME, I_MTIME
+ * @return OK
+ */
 static HR t_set(struct store FAR *s, eid e, const struct info FAR *i, int what)
 {
     struct ent FAR *k = ENT(e);
@@ -230,6 +328,17 @@ static HR t_set(struct store FAR *s, eid e, const struct info FAR *i, int what)
     return OK;
 }
 
+/**
+ * @brief The store's read: a stream's data, from the scratch file if it has
+ * been changed, else from the tree below.
+ * @param s the transaction
+ * @param e the stream
+ * @param at the place in it
+ * @param buf receives the data
+ * @param n how many bytes are wanted
+ * @param got receives how many there were
+ * @return OK, also at the end, or an error
+ */
 static HR t_read(struct store FAR *s, eid e, u32 at, void FAR *buf, u32 n, u32 FAR *got)
 {
     struct trans FAR *t = (struct trans FAR *)s;
@@ -246,7 +355,15 @@ static HR t_read(struct store FAR *s, eid e, u32 at, void FAR *buf, u32 n, u32 F
     return OK;
 }
 
-/** @brief A stream's data, the first keep bytes, are in the scratch file. */
+/**
+ * @brief Copies a stream's data into the scratch file before it is changed,
+ * unless it is there already.
+ * @param t the transaction
+ * @param k the stream's entry
+ * @param keep how many bytes of it will still be wanted; the stream is no
+ *         longer than that afterwards
+ * @return OK, E_MEMORY, or another error: then the stream is as it was
+ */
 static HR take(struct trans FAR *t, struct ent FAR *k, u32 keep)
 {
     struct chain c;
@@ -290,6 +407,14 @@ static HR take(struct trans FAR *t, struct ent FAR *k, u32 keep)
     return OK;
 }
 
+/**
+ * @brief The store's resize: changes a stream's length, here only. What is new
+ * is zeros.
+ * @param s the transaction
+ * @param e the stream
+ * @param to the length it is to have
+ * @return OK or an error
+ */
 static HR t_resize(struct store FAR *s, eid e, u32 to)
 {
     struct trans FAR *t = (struct trans FAR *)s;
@@ -302,6 +427,16 @@ static HR t_resize(struct store FAR *s, eid e, u32 to)
     return OK;
 }
 
+/**
+ * @brief The store's write: a stream's data, here only. The stream is made
+ * longer when it has to be, with zeros in between.
+ * @param s the transaction
+ * @param e the stream
+ * @param at the place in it
+ * @param buf the data
+ * @param n how many bytes
+ * @return OK, E_FULL, or another error
+ */
 static HR t_write(struct store FAR *s, eid e, u32 at, const void FAR *buf, u32 n)
 {
     struct trans FAR *t = (struct trans FAR *)s;
@@ -322,6 +457,14 @@ static const struct storeops trans_ops = {
     t_find, t_after, t_create, t_remove, t_rename, t_get, t_set, t_read, t_write, t_resize
 };
 
+/**
+ * @brief Begins a transaction over a storage of another tree.
+ * @param t receives the transaction
+ * @param under the other tree
+ * @param dir the storage in it
+ * @param scratch where changed streams are kept until the commit
+ * @return OK, E_MEMORY, or the other tree's error
+ */
 HR trans_open(struct trans FAR *t, struct store FAR *under, eid dir, struct cfb FAR *scratch)
 {
     HR h;
@@ -343,6 +486,10 @@ HR trans_open(struct trans FAR *t, struct store FAR *under, eid dir, struct cfb 
     return h;
 }
 
+/**
+ * @brief Ends a transaction. What has not been committed is lost.
+ * @param t the transaction
+ */
 void trans_close(struct trans FAR *t)
 {
     if (t->root) {
@@ -352,6 +499,11 @@ void trans_close(struct trans FAR *t)
     }
 }
 
+/**
+ * @brief Gives up all changes since the last commit. Elements that were known
+ * before are no longer.
+ * @param t the transaction
+ */
 void trans_revert(struct trans FAR *t)
 {
     kids_drop(t, t->root);
@@ -362,6 +514,14 @@ void trans_revert(struct trans FAR *t)
 
 /* ---- commit ---- */
 
+/**
+ * @brief Writes a changed stream from the scratch file into the tree below.
+ * @param t the transaction
+ * @param k the stream's entry
+ * @param to the stream in the tree below
+ * @param b a buffer of COPYBUF bytes
+ * @return OK or an error
+ */
 static HR data_out(struct trans FAR *t, struct ent FAR *k, eid to, void FAR *b)
 {
     struct store FAR *u = t->under;
@@ -376,7 +536,12 @@ static HR data_out(struct trans FAR *t, struct ent FAR *k, eid to, void FAR *b)
     return OK;
 }
 
-/** @brief A name no program can give: no two renamed ones are in each other's way. */
+/**
+ * @brief Makes a name that no program can give, as it has a ! in it, so that
+ * renamed elements are not in each other's way.
+ * @param name receives the name
+ * @param n a number that makes it another one
+ */
 static void temp_name(char FAR *name, unsigned n)
 {
     int i;
@@ -386,6 +551,16 @@ static void temp_name(char FAR *name, unsigned n)
     name[i] = 0;
 }
 
+/**
+ * @brief Writes the changes in a storage, and in those within it, into the tree
+ * below: first what is deleted, then what is renamed, then what is new or
+ * changed.
+ * @param t the transaction
+ * @param d the storage's entry
+ * @param to the storage in the tree below
+ * @param b a buffer of COPYBUF bytes
+ * @return OK or an error; the tree below can be half changed then
+ */
 static HR dir_out(struct trans FAR *t, struct ent FAR *d, eid to, void FAR *b)
 {
     struct store FAR *u = t->under;
@@ -429,6 +604,12 @@ static HR dir_out(struct trans FAR *t, struct ent FAR *d, eid to, void FAR *b)
     return OK;
 }
 
+/**
+ * @brief Writes all changes into the tree below. The transaction itself stays
+ * as it is until trans_settle, as the tree below may still fail.
+ * @param t the transaction
+ * @return OK or an error; the tree below can be half changed then
+ */
 HR trans_commit(struct trans FAR *t)
 {
     void FAR *b = mem_get(COPYBUF);
@@ -442,6 +623,11 @@ HR trans_commit(struct trans FAR *t)
     return h;
 }
 
+/**
+ * @brief Notes for everything in a storage that the tree below has it now.
+ * @param t the transaction
+ * @param d the storage's entry
+ */
 static void settle(struct trans FAR *t, struct ent FAR *d)
 {
     struct ent FAR *k, FAR * FAR *p;
@@ -462,6 +648,13 @@ static void settle(struct trans FAR *t, struct ent FAR *d)
     }
 }
 
+/**
+ * @brief Ends a commit.
+ * @param t the transaction
+ * @param done 1 when the tree below has kept the changes: none are left here
+ *         then; 0 when not: then nothing happens, and they can be committed
+ *         again
+ */
 void trans_settle(struct trans FAR *t, int done)
 {
     if (!done)
@@ -473,6 +666,15 @@ void trans_settle(struct trans FAR *t, int done)
 
 /* ---- */
 
+/**
+ * @brief Copies everything in a storage into another one, which has nothing of
+ * the same names.
+ * @param from the tree to copy from
+ * @param a the storage in it
+ * @param to the tree to copy to
+ * @param b the storage in that
+ * @return OK or an error
+ */
 HR copy_tree(struct store FAR *from, eid a, struct store FAR *to, eid b)
 {
     struct { struct info i; } FAR *w;

@@ -20,6 +20,12 @@ extern _o2_init                         ; int __cdecl far o2_init(WORD hinst)
 
 segment ENTRY_TEXT public align=16 class=CODE use16
 
+; @brief OLE2.DLL's entry point: makes the local heap and has o2_init set the
+; library up.
+; @param DI the instance
+; @param CX the local heap's size
+; @param DS the data segment
+; @return AX: 0 when the library cannot be loaded
 global o2_libentry
 o2_libentry:
         push ds

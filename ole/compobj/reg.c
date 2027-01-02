@@ -7,7 +7,12 @@
 
 #define VALUE_MAX 260
 
-/** @brief A registration error as a result. */
+/**
+ * @brief Changes an error of the registration database's into a result.
+ * @param r what the registration function returned
+ * @return S_OK, REGDB_E_CLASSNOTREG when there is no such key,
+ *         REGDB_E_WRITEREGDB, E_OUTOFMEMORY, or REGDB_E_READREGDB for the rest
+ */
 HRES reg_error(LONG r)
 {
     switch (r) {
@@ -23,7 +28,13 @@ HRES reg_error(LONG r)
     return REGDB_E_READREGDB;
 }
 
-/** @brief "CLSID\{...}" and "\sub". @param to GUID_TEXT + 40 bytes */
+/**
+ * @brief Puts a class's path in the database together: CLSID\{...}, and a key
+ * below it.
+ * @param to receives the path, GUID_TEXT + 40 bytes
+ * @param clsid the class
+ * @param sub the key below it, or NULL for the class's own
+ */
 static void class_path(LPSTR to, RGUID clsid, LPCSTR sub)
 {
     lstrcpy(to, "CLSID\\");
@@ -34,6 +45,13 @@ static void class_path(LPSTR to, RGUID clsid, LPCSTR sub)
     }
 }
 
+/**
+ * @brief Reads a key's value.
+ * @param path the key, below HKEY_CLASSES_ROOT
+ * @param buf receives the text, empty after an error
+ * @param max the bytes buf has room for
+ * @return S_OK, or reg_error's result
+ */
 static HRES get_value(LPCSTR path, LPSTR buf, WORD max)
 {
     LONG cb = max;
@@ -41,8 +59,14 @@ static HRES get_value(LPCSTR path, LPSTR buf, WORD max)
     return reg_error(RegQueryValue(HKEY_CLASSES_ROOT, path, buf, &cb));
 }
 
-/** @brief The value of a class's key, or of one under it. @param sub NULL for
- *         its own */
+/**
+ * @brief Reads the value of a class's key, or of a key below it.
+ * @param clsid the class
+ * @param sub the key below it, ProgID for example, or NULL for the class's own
+ * @param buf receives the text
+ * @param max the bytes buf has room for
+ * @return S_OK, or reg_error's result
+ */
 HRES class_value(RGUID clsid, LPCSTR sub, LPSTR buf, WORD max)
 {
     char path[6 + GUID_TEXT + 40];
@@ -50,12 +74,24 @@ HRES class_value(RGUID clsid, LPCSTR sub, LPSTR buf, WORD max)
     return get_value(path, buf, max);
 }
 
+/**
+ * @brief Writes a key's value, and makes the key when it is not there.
+ * @param path the key, below HKEY_CLASSES_ROOT
+ * @param value the text
+ * @return ERROR_SUCCESS, or the registration function's error
+ */
 static LONG set_value(LPCSTR path, LPCSTR value)
 {
     return RegSetValue(HKEY_CLASSES_ROOT, path, REG_SZ, value, lstrlen(value));
 }
 
-/** @brief COMPOBJ.80. The caller closes the key. */
+/**
+ * @brief COMPOBJ.80, CoOpenClassKey: opens a class's key.
+ * @param clsid the class
+ * @param key receives the key, which the caller closes
+ * @return S_OK, or REGDB_E_CLASSNOTREG when the class is not registered or is
+ *         GUID_NULL
+ */
 HRES API COOPENCLASSKEY(RGUID clsid, HKEY FAR *key)
 {
     char path[6 + GUID_TEXT];
@@ -84,16 +120,26 @@ static const char *const ole1_names[] = {
 };
 #define OLE1_COUNT (sizeof ole1_names / sizeof ole1_names[0])
 
-/** @brief COMPOBJ.36. */
+/**
+ * @brief COMPOBJ.36, CoIsOle1Class: is a class one of OLE 1's, by the number it
+ * has?
+ * @param c the class
+ * @return TRUE when it is
+ */
 BOOL API COISOLE1CLASS(RGUID c)
 {
     return !mem_cmp((const BYTE FAR *)c + 4, (const BYTE FAR *)&IID_IUNKNOWN + 4, sizeof(GUID) - 4) &&
            (HIWORD(c->d1) == OLE1_KNOWN || HIWORD(c->d1) == OLE1_OTHER);
 }
 
-/** @brief Registers an OLE 1 class's identifier under its name, and the other
- *         way round. @return FALSE if it is not in the database, or that cannot
- *         be written */
+/**
+ * @brief Writes an OLE 1 class's identifier into the database: under the
+ * class's name, and under CLSID what belongs to it.
+ * @param name the class's name
+ * @param c the identifier it gets
+ * @return TRUE, or FALSE when the name is not in the database or something
+ *         cannot be written
+ */
 static BOOL ole1_register(LPCSTR name, RGUID c)
 {
     char path[VALUE_MAX], text[GUID_TEXT], title[VALUE_MAX];
@@ -114,8 +160,16 @@ static BOOL ole1_register(LPCSTR name, RGUID c)
     return set_value(path, name) == ERROR_SUCCESS;
 }
 
-/** @brief COMPOBJ.171: an OLE 1 class's identifier. @param force TRUE to make
- *         one up for a class that is not registered */
+/**
+ * @brief COMPOBJ.171, the identifier of an OLE 1 class: the one it was given
+ * when OLE 2 was made, or one made from its name. It is registered as well.
+ * @param name the class's name
+ * @param c receives the identifier, GUID_NULL after CO_E_CLASSSTRING
+ * @param force TRUE to make one up for a name that is not registered as an OLE
+ *         1 server
+ * @return S_OK, CO_E_CLASSSTRING when there is no such class, or
+ *         REGDB_E_WRITEREGDB when it could not be registered
+ */
 HRES API OLE10_CLSIDFROMSTRING(LPCSTR name, GUID FAR *c, BOOL force)
 {
     char path[VALUE_MAX], t[VALUE_MAX];
@@ -142,7 +196,15 @@ HRES API OLE10_CLSIDFROMSTRING(LPCSTR name, GUID FAR *c, BOOL force)
     return ole1_register(name, c) || force ? S_OK : REGDB_E_WRITEREGDB;
 }
 
-/** @brief COMPOBJ.118: a known OLE 1 class's name. */
+/**
+ * @brief COMPOBJ.118, the name of an OLE 1 class that was known when OLE 2 was
+ * made, by its identifier. It is registered as well.
+ * @param c the class
+ * @param name receives the name
+ * @param max the bytes name has room for
+ * @return S_OK, E_UNEXPECTED for another class, or E_OUTOFMEMORY when the name
+ *         does not fit
+ */
 HRES API OLE10_STRINGFROMCLSID(RGUID c, LPSTR name, int max)
 {
     WORD i = LOWORD(c->d1);
@@ -155,7 +217,14 @@ HRES API OLE10_STRINGFROMCLSID(RGUID c, LPSTR name, int max)
     return S_OK;
 }
 
-/** @brief COMPOBJ.78. @return the name's length, 0 if there is none */
+/**
+ * @brief COMPOBJ.78, Ole1ClassFromCLSID2: the name of an OLE 1 class, from the
+ * database or from the list of those known.
+ * @param c the class
+ * @param name receives the name
+ * @param max the bytes name has room for
+ * @return the name's length, or 0 when it has none
+ */
 int API OLE1CLASSFROMCLSID2(RGUID c, LPSTR name, int max)
 {
     if (class_value(c, "Ole1Class", name, max) != S_OK && OLE10_STRINGFROMCLSID(c, name, max) != S_OK)
@@ -165,7 +234,14 @@ int API OLE1CLASSFROMCLSID2(RGUID c, LPSTR name, int max)
 
 /* ---- names and identifiers ---- */
 
-/** @brief COMPOBJ.79. */
+/**
+ * @brief COMPOBJ.79, CLSIDFromOle1Class: the identifier that belongs to a
+ * class's name: the one registered with it, else that of an OLE 1 class.
+ * @param name the name
+ * @param c receives the identifier
+ * @param force TRUE to make one up when the name is not registered
+ * @return S_OK, CO_E_CLASSSTRING, or REGDB_E_WRITEREGDB
+ */
 HRES API CLSIDFROMOLE1CLASS(LPCSTR name, GUID FAR *c, BOOL force)
 {
     char path[VALUE_MAX], t[VALUE_MAX];
@@ -178,13 +254,27 @@ HRES API CLSIDFROMOLE1CLASS(LPCSTR name, GUID FAR *c, BOOL force)
     return OLE10_CLSIDFROMSTRING(name, c, force);
 }
 
-/** @brief COMPOBJ.61. */
+/**
+ * @brief COMPOBJ.61, CLSIDFromProgID: the identifier that belongs to a class's
+ * name.
+ * @param name the name
+ * @param c receives the identifier
+ * @return S_OK, CO_E_CLASSSTRING when it is not registered, or
+ *         REGDB_E_WRITEREGDB
+ */
 HRES API CLSIDFROMPROGID(LPCSTR name, GUID FAR *c)
 {
     return CLSIDFROMOLE1CLASS(name, c, FALSE);
 }
 
-/** @brief COMPOBJ.20: from "{...}" or from a class's name. */
+/**
+ * @brief COMPOBJ.20, CLSIDFromString: an identifier from its text {...}, or
+ * from a class's name.
+ * @param s the text or the name; NULL for GUID_NULL
+ * @param c receives the identifier
+ * @return S_OK, CO_E_CLASSSTRING when it is neither, REGDB_E_WRITEREGDB, or
+ *         E_INVALIDARG for a bad pointer
+ */
 HRES API CLSIDFROMSTRING(LPCSTR s, GUID FAR *c)
 {
     if (IsBadWritePtr(c, sizeof *c))
@@ -200,7 +290,14 @@ HRES API CLSIDFROMSTRING(LPCSTR s, GUID FAR *c)
     return CLSIDFROMOLE1CLASS(s, c, FALSE);
 }
 
-/** @brief COMPOBJ.62: in the task's memory. */
+/**
+ * @brief COMPOBJ.62, ProgIDFromCLSID: a class's name, from its key ProgID.
+ * @param c the class
+ * @param pp receives the name, in the running task's memory, which the caller
+ *         frees, or NULL
+ * @return S_OK, REGDB_E_CLASSNOTREG when there is none, E_OUTOFMEMORY, or
+ *         E_INVALIDARG
+ */
 HRES API PROGIDFROMCLSID(RGUID c, LPSTR FAR *pp)
 {
     char t[VALUE_MAX];
@@ -218,7 +315,13 @@ HRES API PROGIDFROMCLSID(RGUID c, LPSTR FAR *pp)
     return S_OK;
 }
 
-/** @brief COMPOBJ.77: the class of a file name's extension, its dot included. */
+/**
+ * @brief COMPOBJ.77, CoGetClassExt: the class that files with an extension
+ * belong to.
+ * @param ext the extension with its dot
+ * @param c receives the class
+ * @return S_OK, or the error of the database or of CLSIDFromProgID
+ */
 HRES API COGETCLASSEXT(LPCSTR ext, GUID FAR *c)
 {
     char t[VALUE_MAX];
@@ -228,8 +331,15 @@ HRES API COGETCLASSEXT(LPCSTR ext, GUID FAR *c)
 
 /* ---- a class treated as another ---- */
 
-/** @brief COMPOBJ.65. @return S_FALSE, and the class itself, if it is not; passed
- *         on (PROPAGATERESULT) if the class is not registered */
+/**
+ * @brief COMPOBJ.65, CoGetTreatAsClass: the class that stands for another one,
+ * by its key TreatAs.
+ * @param was the class
+ * @param now receives the class that stands for it, or the class itself
+ * @return S_OK when there is one, S_FALSE when not; S_FALSE with a propagation
+ *         count (PropagateResult) when the class is not registered;
+ *         E_INVALIDARG
+ */
 HRES API COGETTREATASCLASS(RGUID was, GUID FAR *now)
 {
     char t[VALUE_MAX];
@@ -250,8 +360,16 @@ HRES API COGETTREATASCLASS(RGUID was, GUID FAR *now)
     return CLSIDFROMSTRING(t, now);
 }
 
-/** @brief COMPOBJ.66. @param now the same class for what its AutoTreatAs says,
- *         or for itself again; GUID_NULL for itself again */
+/**
+ * @brief COMPOBJ.66, CoTreatAsClass: has a class treated as another from now
+ * on.
+ * @param was the class
+ * @param now the one that is to stand for it; GUID_NULL for itself again; the
+ *         same class for what its key AutoTreatAs says, or for itself again
+ *         when it has none
+ * @return S_OK, REGDB_E_CLASSNOTREG, REGDB_E_WRITEREGDB, or E_INVALIDARG when
+ *         it would be an OLE 1 class
+ */
 HRES API COTREATASCLASS(RGUID was, RGUID now)
 {
     char path[6 + GUID_TEXT + 40], t[VALUE_MAX];

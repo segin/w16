@@ -23,6 +23,12 @@ extern _co_init                         ; int __cdecl far co_init(WORD hinst)
 
 segment ENTRY_TEXT public align=16 class=CODE use16
 
+; @brief COMPOBJ.DLL's entry point: makes the local heap and has co_init set the
+; library up.
+; @param DI the instance
+; @param CX the local heap's size
+; @param DS the data segment
+; @return AX: 0 when the library cannot be loaded
 global co_libentry
 co_libentry:
         push ds
@@ -47,7 +53,12 @@ co_libentry:
         pop ds
         retf
 
-; WORD seg_init(WORD seg, WORD from, WORD to)
+; @brief WORD seg_init(WORD seg, WORD from, WORD to): makes a local heap in a
+; segment.
+; @param seg the segment's selector
+; @param from the heap's first byte
+; @param to its last byte
+; @return 0 when it cannot be made
 global _seg_init
 _seg_init:
         push bp
@@ -72,7 +83,11 @@ _seg_init:
         retf
 %endmacro
 
-; WORD seg_alloc(WORD seg, WORD cb): a fixed block
+; @brief WORD seg_alloc(WORD seg, WORD cb): a fixed block from the local heap in
+; a segment.
+; @param seg the segment's selector
+; @param cb the bytes wanted
+; @return the block's offset, or 0
 global _seg_alloc
 _seg_alloc:
         inseg
@@ -81,7 +96,12 @@ _seg_alloc:
         call far LOCALALLOC
         outseg
 
-; WORD seg_realloc(WORD seg, WORD h, WORD cb): it may move
+; @brief WORD seg_realloc(WORD seg, WORD h, WORD cb): makes a block longer or
+; shorter. It can be in another place then.
+; @param seg the segment's selector
+; @param h the block's offset
+; @param cb the bytes it is to have
+; @return the block's offset now, or 0: then it is as it was
 global _seg_realloc
 _seg_realloc:
         inseg
@@ -91,7 +111,10 @@ _seg_realloc:
         call far LOCALREALLOC
         outseg
 
-; WORD seg_free(WORD seg, WORD h)
+; @brief WORD seg_free(WORD seg, WORD h): frees a block.
+; @param seg the segment's selector
+; @param h the block's offset
+; @return 0, or h when it cannot be freed
 global _seg_free
 _seg_free:
         inseg
@@ -99,7 +122,10 @@ _seg_free:
         call far LOCALFREE
         outseg
 
-; WORD seg_size(WORD seg, WORD h)
+; @brief WORD seg_size(WORD seg, WORD h): how large a block is.
+; @param seg the segment's selector
+; @param h the block's offset
+; @return its bytes, or 0 when there is no such block
 global _seg_size
 _seg_size:
         inseg
@@ -107,7 +133,11 @@ _seg_size:
         call far LOCALSIZE
         outseg
 
-; void mem_copy(void far *to, const void far *from, WORD n)
+; @brief void mem_copy(void far *to, const void far *from, WORD n): copies
+; bytes, from the first to the last.
+; @param to where to
+; @param from where from
+; @param n how many
 global _mem_copy
 _mem_copy:
         push bp
@@ -126,7 +156,9 @@ _mem_copy:
         pop bp
         retf
 
-; void mem_zero(void far *to, WORD n)
+; @brief void mem_zero(void far *to, WORD n): fills memory with zeros.
+; @param to the memory
+; @param n how many bytes
 global _mem_zero
 _mem_zero:
         push bp
@@ -141,8 +173,9 @@ _mem_zero:
         pop bp
         retf
 
-; void dos_now(WORD far *w): the year, month:day, hour:minute, second:hundredth
-; (the date once more when midnight passed between)
+; @brief void dos_now(WORD far *w): DOS's date and time. They are read again
+; when midnight passes between the two.
+; @param w receives the year, month:day, hour:minute and second:hundredth
 global _dos_now
 _dos_now:
         push bp
@@ -167,8 +200,14 @@ _dos_now:
         pop bp
         retf
 
-; HRES call_method(void far *method, void far *this, const void far *args, WORD cb):
-; an interface's method, its arguments cb bytes from args (desc.c)
+; @brief HRES call_method(void far *method, void far *this, const void far
+; *args, WORD cb): calls an interface's method with arguments that are in memory
+; (desc.c).
+; @param method the method
+; @param this the object
+; @param args the arguments behind "this", as they are on the stack
+; @param cb their bytes
+; @return what the method returns
 global _call_method
 _call_method:
         push bp

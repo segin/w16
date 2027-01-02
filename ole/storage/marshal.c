@@ -29,16 +29,50 @@ struct ticket {
 };
 #define TICKET 0x54363153uL
 
+/**
+ * @brief Finds the object an IMarshal belongs to.
+ * @param p the IMarshal
+ * @return the object, or 0 when it is none
+ */
 static struct node FAR *node_of(u8 FAR *p)
 {
     struct node FAR *n = (struct node FAR *)(p - OFFVMAR);
     return LIVE(n) ? n : (struct node FAR *)0;
 }
 
+/**
+ * @brief IMarshal's QueryInterface: the object's.
+ * @param p the IMarshal
+ * @param iid the interface asked for
+ * @param pp receives the interface
+ * @return as node_query
+ */
 static HR  METHOD a_query(u8 FAR *p, RGUID iid, void FAR * FAR *pp) { return node_query((struct node FAR *)(p - OFFVMAR), iid, pp); }
+/**
+ * @brief IMarshal's AddRef: the object's.
+ * @param p the IMarshal
+ * @return the new count
+ */
 static u32 METHOD a_addref(u8 FAR *p) { return node_addref((struct node FAR *)(p - OFFVMAR)); }
+/**
+ * @brief IMarshal's Release: the object's.
+ * @param p the IMarshal
+ * @return the new count
+ */
 static u32 METHOD a_release(u8 FAR *p) { return node_release((struct node FAR *)(p - OFFVMAR)); }
 
+/**
+ * @brief IMarshal's GetUnmarshalClass: the class that reads the packet, which
+ * is this library's, too.
+ * @param p the IMarshal, not used
+ * @param iid not used
+ * @param pv not used
+ * @param ctx where the packet goes: 0, this computer
+ * @param pctx 0
+ * @param flags not used
+ * @param out receives the class
+ * @return OK, E_POINTER, or E_FLAG for another ctx
+ */
 static HR METHOD a_class(u8 FAR *p, RGUID iid, void FAR *pv, u32 ctx, void FAR *pctx, u32 flags, GUID FAR *out)
 {
     (void)p; (void)iid; (void)pv; (void)flags;
@@ -50,6 +84,17 @@ static HR METHOD a_class(u8 FAR *p, RGUID iid, void FAR *pv, u32 ctx, void FAR *
     return OK;
 }
 
+/**
+ * @brief IMarshal's GetMarshalSizeMax: how large a packet can be.
+ * @param p the IMarshal
+ * @param iid not used
+ * @param pv not used
+ * @param ctx where the packet goes: 0, this computer
+ * @param pctx 0
+ * @param flags not used
+ * @param out receives the bytes
+ * @return OK, E_POINTER, E_FLAG, E_HANDLE or E_REVERTED
+ */
 static HR METHOD a_size(u8 FAR *p, RGUID iid, void FAR *pv, u32 ctx, void FAR *pctx, u32 flags, u32 FAR *out)
 {
     struct node FAR *n = node_of(p);
@@ -67,6 +112,20 @@ static HR METHOD a_size(u8 FAR *p, RGUID iid, void FAR *pv, u32 ctx, void FAR *p
     return OK;
 }
 
+/**
+ * @brief IMarshal's MarshalInterface: writes a packet from which another task
+ * gets the same object. When the file is on an ILockBytes, its packet follows.
+ * @param p the IMarshal
+ * @param to the stream the packet goes into
+ * @param iid the interface that is wanted there
+ * @param pv not used
+ * @param ctx where the packet goes: 0, this computer
+ * @param pctx 0
+ * @param flags how often it can be read: 0 once, STRONG and WEAK until it is
+ *         given back; WEAK does not keep the object alive
+ * @return OK, E_NOIFACE, E_REVERTED, another error of the arguments, or the
+ *         stream's error
+ */
 static HR METHOD a_marshal(u8 FAR *p, STM FAR *to, RGUID iid, void FAR *pv, u32 ctx, void FAR *pctx, u32 flags)
 {
     struct node FAR *n = node_of(p);
@@ -109,6 +168,13 @@ static HR METHOD a_marshal(u8 FAR *p, STM FAR *to, RGUID iid, void FAR *pv, u32 
     return h;
 }
 
+/**
+ * @brief Reads a packet and looks whether it is a good one.
+ * @param from the stream
+ * @param k receives the packet
+ * @return OK, E_POINTER, E_READFAULT when it is too short, E_HANDLE when what
+ *         it stands for is not there any more, or the stream's error
+ */
 static HR packet_in(STM FAR *from, struct packet FAR *k)
 {
     u32 got = 0;
@@ -120,8 +186,17 @@ static HR packet_in(STM FAR *from, struct packet FAR *k)
     return RPTR(k->t, sizeof *k->t) && k->t->check == TICKET && LIVE(k->t->n) ? OK : E_HANDLE;
 }
 
-/** @brief The packet's own reference stays: COMPOBJ.DLL has it given back
- * (ReleaseMarshalData) when it was good for one only. */
+/**
+ * @brief IMarshal's UnmarshalInterface: gets the object out of a packet, and
+ * lets the running task use its file. The packet's own reference stays:
+ * COMPOBJ.DLL has it given back (ReleaseMarshalData) when the packet was good
+ * for one reading only.
+ * @param p not used
+ * @param from the stream the packet is in
+ * @param iid the interface wanted
+ * @param pp receives the interface, counted for the caller, or 0
+ * @return OK, E_REVERTED, or another error
+ */
 static HR METHOD a_unmarshal(u8 FAR *p, STM FAR *from, RGUID iid, void FAR * FAR *pp)
 {
     struct packet k;
@@ -148,6 +223,13 @@ static HR METHOD a_unmarshal(u8 FAR *p, STM FAR *from, RGUID iid, void FAR * FAR
     return h;
 }
 
+/**
+ * @brief IMarshal's ReleaseMarshalData: gives back a packet, and the reference
+ * it holds.
+ * @param p not used
+ * @param from the stream, positioned at the packet
+ * @return OK or packet_in's error
+ */
 static HR METHOD a_drop(u8 FAR *p, STM FAR *from)
 {
     struct packet k;
@@ -162,6 +244,13 @@ static HR METHOD a_drop(u8 FAR *p, STM FAR *from)
     return OK;
 }
 
+/**
+ * @brief IMarshal's DisconnectObject. There is nothing to be done, as no
+ * connections are kept.
+ * @param p not used
+ * @param r not used
+ * @return OK
+ */
 static HR METHOD a_disconnect(u8 FAR *p, u32 r)
 {
     (void)p; (void)r;
@@ -173,6 +262,14 @@ const void FAR *const mar_v[] = { F(a_query), F(a_addref), F(a_release), F(a_cla
 
 /* ---- the class that reads packets: one object, and its factory, for ever ---- */
 
+/**
+ * @brief QueryInterface of the object that reads packets: IUnknown and
+ * IMarshal.
+ * @param p the object
+ * @param iid the interface asked for
+ * @param pp receives the object, or 0
+ * @return OK, E_NOIFACE or E_POINTER
+ */
 static HR METHOD u_query(const void FAR * FAR *p, RGUID iid, void FAR * FAR *pp)
 {
     OUT0(pp);
@@ -183,7 +280,24 @@ static HR METHOD u_query(const void FAR * FAR *p, RGUID iid, void FAR * FAR *pp)
     *pp = (void FAR *)p;
     return OK;
 }
+/**
+ * @brief AddRef and Release of the objects that are there for ever.
+ * @param p the object, not used
+ * @return 1
+ */
 static u32 METHOD u_one(void FAR *p) { (void)p; return 1; }
+/**
+ * @brief The methods of IMarshal that the object that only reads packets does
+ * not have.
+ * @param p not used
+ * @param iid not used
+ * @param pv not used
+ * @param ctx not used
+ * @param pctx not used
+ * @param flags not used
+ * @param out not used
+ * @return E_FUNCTION
+ */
 static HR METHOD u_class(u8 FAR *p, RGUID iid, void FAR *pv, u32 ctx, void FAR *pctx, u32 flags, GUID FAR *out)
 {
     (void)p; (void)iid; (void)pv; (void)ctx; (void)pctx; (void)flags; (void)out;
@@ -192,6 +306,13 @@ static HR METHOD u_class(u8 FAR *p, RGUID iid, void FAR *pv, u32 ctx, void FAR *
 static const void FAR *const un_v[] = { F(u_query), F(u_one), F(u_one), F(u_class), F(u_class), F(u_class), F(a_unmarshal), F(a_drop), F(a_disconnect) };
 static const void FAR *const FAR *un = un_v;
 
+/**
+ * @brief QueryInterface of the class object: IUnknown and IClassFactory.
+ * @param p the class object
+ * @param iid the interface asked for
+ * @param pp receives the class object, or 0
+ * @return OK, E_NOIFACE or E_POINTER
+ */
 static HR METHOD c_query(const void FAR * FAR *p, RGUID iid, void FAR * FAR *pp)
 {
     OUT0(pp);
@@ -202,6 +323,15 @@ static HR METHOD c_query(const void FAR * FAR *p, RGUID iid, void FAR * FAR *pp)
     *pp = (void FAR *)p;
     return OK;
 }
+/**
+ * @brief IClassFactory's CreateInstance: gives out the one object that reads
+ * packets.
+ * @param p the class object, not used
+ * @param outer must be 0
+ * @param iid the interface wanted
+ * @param pp receives the object, or 0
+ * @return OK, E_AGGREGATE, E_NOIFACE or E_POINTER
+ */
 static HR METHOD c_create(void FAR *p, UNK FAR *outer, RGUID iid, void FAR * FAR *pp)
 {
     (void)p;
@@ -215,11 +345,24 @@ static HR METHOD c_create(void FAR *p, UNK FAR *outer, RGUID iid, void FAR * FAR
     *pp = (void FAR *)&un;
     return OK;
 }
+/**
+ * @brief IClassFactory's LockServer. There is nothing to be done.
+ * @param p the class object, not used
+ * @param on not used
+ * @return OK
+ */
 static HR METHOD c_lock(void FAR *p, BOOL on) { (void)p; (void)on; return OK; }
 static const void FAR *const fac_v[] = { F(c_query), F(u_one), F(u_one), F(c_create), F(c_lock) };
 static const void FAR *const FAR *fac = fac_v;
 
-/** @brief STORAGE.103 */
+/**
+ * @brief STORAGE.103, DllGetClassObject: COMPOBJ.DLL asks it for the class that
+ * reads the packets of this library.
+ * @param id the class
+ * @param iid the interface wanted, IClassFactory most of the time
+ * @param pp receives the class object, or 0
+ * @return OK, E_PARAM for another class, E_NOIFACE, or E_POINTER
+ */
 HR API DLLGETCLASSOBJECT(RGUID id, RGUID iid, void FAR * FAR *pp)
 {
     OUT0(pp);

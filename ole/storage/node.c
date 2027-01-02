@@ -10,6 +10,15 @@
 const GUID iid_unknown = OLE_GUID(0), iid_marshal = OLE_GUID(3), iid_lockbytes = OLE_GUID(0x0A), iid_storage = OLE_GUID(0x0B),
            iid_stream = OLE_GUID(0x0C), iid_enum = OLE_GUID(0x0D), iid_root = OLE_GUID(0x12);
 
+/**
+ * @brief Makes an open element, or an enumerator, with one reference. Where its
+ * data is the caller fills in.
+ * @param up the storage it is opened from, or 0 for a file's root
+ * @param r the open file
+ * @param kind K_STORAGE, K_STREAM or K_ENUM
+ * @param mode how it is opened, STGM_
+ * @return the node, or 0 when there is no memory
+ */
 struct node FAR *node_new(struct node FAR *up, struct root FAR *r, int kind, u32 mode)
 {
     struct node FAR *n = (struct node FAR *)mem_get(sizeof *n);
@@ -36,6 +45,11 @@ struct node FAR *node_new(struct node FAR *up, struct root FAR *r, int kind, u32
     return n;
 }
 
+/**
+ * @brief Ends a node's transaction, if it has one. What has not been committed
+ * is lost.
+ * @param n the node
+ */
 static void trans_end(struct node FAR *n)
 {
     if (n->t) {
@@ -45,7 +59,12 @@ static void trans_end(struct node FAR *n)
     }
 }
 
-/** @brief A transaction over what the node stands for; its elements are in it now. */
+/**
+ * @brief Begins a transaction over what a node stands for. What is opened from
+ * the node afterwards is in the transaction.
+ * @param n the node
+ * @return OK, E_MEMORY, or another error
+ */
 HR node_trans(struct node FAR *n)
 {
     HR h = root_scratch(n->r);
@@ -65,6 +84,11 @@ HR node_trans(struct node FAR *n)
     return OK;
 }
 
+/**
+ * @brief Makes everything that was opened from a node useless: it returns
+ * STG_E_REVERTED from now on. The objects stay until their owners release them.
+ * @param n the node, which itself stays as it is
+ */
 void node_kill(struct node FAR *n)
 {
     struct node FAR *k;
@@ -78,15 +102,22 @@ void node_kill(struct node FAR *n)
     }
 }
 
-/** @brief Something in it has changed: it gets the time when it is closed or
- * committed. */
+/**
+ * @brief Notes that something in a storage has changed: it gets the time when
+ * it is closed or committed.
+ * @param n the storage, or 0
+ */
 void node_touch(struct node FAR *n)
 {
     if (n)
         n->touched = 1;
 }
 
-/** @brief The last reference is gone. */
+/**
+ * @brief Frees a node whose last reference is gone. A changed storage gets the
+ * time; a root closes its file.
+ * @param n the node
+ */
 void node_free(struct node FAR *n)
 {
     struct node FAR * FAR *p;
@@ -110,6 +141,11 @@ void node_free(struct node FAR *n)
     mem_free(n);
 }
 
+/**
+ * @brief AddRef for all objects of the library's.
+ * @param n the node
+ * @return the new count, 0 when it is no such object
+ */
 u32 node_addref(struct node FAR *n)
 {
     if (!LIVE(n))
@@ -119,7 +155,13 @@ u32 node_addref(struct node FAR *n)
     return ++n->refs;
 }
 
-/** @brief A reference less: the running task's, or a packet's (marshal.c). */
+/**
+ * @brief Counts a reference less, and frees the node with the last one.
+ * @param n the node
+ * @param mine 1 when the reference was the running task's, 0 when it was a
+ *         packet's (marshal.c)
+ * @return the new count
+ */
 u32 node_unref(struct node FAR *n, int mine)
 {
     struct file FAR *f = n->r ? n->r->f : (struct file FAR *)0;
@@ -132,6 +174,11 @@ u32 node_unref(struct node FAR *n, int mine)
     return left;
 }
 
+/**
+ * @brief Release for all objects of the library's.
+ * @param n the node
+ * @return the new count, 0 when it is no such object
+ */
 u32 node_release(struct node FAR *n)
 {
     if (!LIVE(n))
@@ -139,6 +186,16 @@ u32 node_release(struct node FAR *n)
     return node_unref(n, 1);
 }
 
+/**
+ * @brief QueryInterface for all objects of the library's: IUnknown, the
+ * object's own interface, IRootStorage for storages, and IMarshal for all but
+ * enumerators.
+ * @param n the node
+ * @param iid the interface asked for
+ * @param pp receives the interface, counted for the caller, or 0
+ * @return OK, E_NOIFACE, E_REVERTED, E_HANDLE when it is no such object, or
+ *         E_POINTER
+ */
 HR node_query(struct node FAR *n, RGUID iid, void FAR * FAR *pp)
 {
     OUT0(pp);

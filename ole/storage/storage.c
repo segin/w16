@@ -9,7 +9,12 @@
 #define ALIVE   do { if (!LIVE(n)) return E_HANDLE; if (n->dead) return E_REVERTED; } while (0)
 #define TRY(x)  do { HR h_ = (x); if (BAD(h_)) return h_; } while (0)
 
-/** @brief An element's name: 31 characters at most, four of them never. */
+/**
+ * @brief Looks whether a name is one an element can have: 31 characters at
+ * most, and none of \ / : !
+ * @param s the name
+ * @return OK or E_NAME
+ */
 static HR name_check(const char FAR *s)
 {
     int len;
@@ -24,7 +29,13 @@ static HR name_check(const char FAR *s)
     return OK;
 }
 
-/** @brief Modes for elements: exclusive only, streams direct only. */
+/**
+ * @brief Looks whether a mode is one an element can be opened in: exclusively
+ * only, and streams without transactions.
+ * @param mode the mode, STGM_
+ * @param stream 1 for a stream, 0 for a storage
+ * @return OK, E_FLAG, or E_FUNCTION
+ */
 static HR sub_mode(u32 mode, int stream)
 {
     TRY(mode_check(mode));
@@ -34,7 +45,12 @@ static HR sub_mode(u32 mode, int stream)
     return OK;
 }
 
-/** @brief Nobody has e open any more; who had it finds it reverted. */
+/**
+ * @brief Makes the objects through which an element is open useless, as it is
+ * to be replaced or deleted: who has them finds them reverted.
+ * @param n the storage the element is in
+ * @param e the element
+ */
 static void close_kids(struct node FAR *n, eid e)
 {
     struct node FAR *k, FAR * FAR *p;
@@ -54,6 +70,12 @@ static void close_kids(struct node FAR *n, eid e)
             p = &k->next;
 }
 
+/**
+ * @brief Is an element open?
+ * @param n the storage it is in
+ * @param e the element
+ * @return 1 when it is, else 0
+ */
 static int is_open(struct node FAR *n, eid e)
 {
     struct node FAR *k;
@@ -63,7 +85,15 @@ static int is_open(struct node FAR *n, eid e)
     return 0;
 }
 
-/** @brief Entry e of n's as an object. */
+/**
+ * @brief Makes an object for an element.
+ * @param n the storage it is in
+ * @param e the element
+ * @param kind K_STORAGE or K_STREAM
+ * @param mode how it is opened, STGM_
+ * @param pp receives the object, with one reference
+ * @return OK, E_MEMORY, or another error
+ */
 static HR give(struct node FAR *n, eid e, int kind, u32 mode, void FAR * FAR *pp)
 {
     struct node FAR *k = node_new(n, n->r, kind, mode);
@@ -83,7 +113,16 @@ static HR give(struct node FAR *n, eid e, int kind, u32 mode, void FAR * FAR *pp
     return OK;
 }
 
-/** @brief A stream that is to be a storage: it is in it, as CONTENTS. */
+/**
+ * @brief Makes a storage out of a stream: what the stream had is in the storage
+ * then, as CONTENTS.
+ * @param s the tree
+ * @param dir the storage the stream is in
+ * @param name its name, which the new storage gets
+ * @param was the stream
+ * @param e receives the new storage
+ * @return OK or an error
+ */
 static HR to_storage(struct store FAR *s, eid dir, const char FAR *name, eid was, eid FAR *e)
 {
     static const char temp[] = "!new", contents[] = "CONTENTS";
@@ -107,6 +146,17 @@ static HR to_storage(struct store FAR *s, eid dir, const char FAR *name, eid was
     return h;
 }
 
+/**
+ * @brief Makes an element and opens it, for CreateStream and CreateStorage.
+ * @param n the storage it is to be in
+ * @param name its name
+ * @param mode STGM_; STGM_CREATE to replace one that is there, STGM_CONVERT to
+ *         put it into the new storage
+ * @param kind K_STORAGE or K_STREAM
+ * @param pp receives the object
+ * @return OK, S_CONVERTED, E_EXISTS or E_ACCESS when it is there and neither
+ *         flag is given, or another error
+ */
 static HR create(struct node FAR *n, const char FAR *name, u32 mode, int kind, void FAR * FAR *pp)
 {
     struct store FAR *s;
@@ -144,6 +194,17 @@ static HR create(struct node FAR *n, const char FAR *name, u32 mode, int kind, v
     return converted ? S_CONVERTED : OK;
 }
 
+/**
+ * @brief Opens an element, for OpenStream and OpenStorage.
+ * @param n the storage it is in
+ * @param name its name
+ * @param mode STGM_
+ * @param kind K_STORAGE or K_STREAM
+ * @param pp receives the object
+ * @return OK, E_NOTFOUND when there is none of this kind, E_ACCESS when it is
+ *         open already or the storage's mode does not allow it, or another
+ *         error
+ */
 static HR open(struct node FAR *n, const char FAR *name, u32 mode, int kind, void FAR * FAR *pp)
 {
     struct info i;
@@ -162,10 +223,37 @@ static HR open(struct node FAR *n, const char FAR *name, u32 mode, int kind, voi
     return give(n, e, kind, mode, pp);
 }
 
+/**
+ * @brief IStorage's QueryInterface.
+ * @param p the storage
+ * @param iid the interface asked for
+ * @param pp receives the interface
+ * @return as node_query
+ */
 static HR  METHOD s_query(STG FAR *p, RGUID iid, void FAR * FAR *pp) { return node_query((struct node FAR *)p, iid, pp); }
+/**
+ * @brief IStorage's AddRef.
+ * @param p the storage
+ * @return the new count
+ */
 static u32 METHOD s_addref(STG FAR *p) { return node_addref((struct node FAR *)p); }
+/**
+ * @brief IStorage's Release.
+ * @param p the storage
+ * @return the new count
+ */
 static u32 METHOD s_release(STG FAR *p) { return node_release((struct node FAR *)p); }
 
+/**
+ * @brief IStorage's CreateStream.
+ * @param p the storage
+ * @param name the new stream's name
+ * @param mode STGM_
+ * @param r1 0
+ * @param r2 0
+ * @param pp receives the stream, or 0
+ * @return as create, or an error of the arguments
+ */
 static HR METHOD s_create_stream(STG FAR *p, const char FAR *name, u32 mode, u32 r1, u32 r2, STM FAR * FAR *pp)
 {
     OUT0(pp);
@@ -176,6 +264,16 @@ static HR METHOD s_create_stream(STG FAR *p, const char FAR *name, u32 mode, u32
     return create((struct node FAR *)p, name, mode, K_STREAM, (void FAR * FAR *)pp);
 }
 
+/**
+ * @brief IStorage's OpenStream.
+ * @param p the storage
+ * @param name the stream's name
+ * @param r1 0
+ * @param mode STGM_
+ * @param r2 0
+ * @param pp receives the stream, or 0
+ * @return as open, or an error of the arguments
+ */
 static HR METHOD s_open_stream(STG FAR *p, const char FAR *name, void FAR *r1, u32 mode, u32 r2, STM FAR * FAR *pp)
 {
     OUT0(pp);
@@ -188,6 +286,16 @@ static HR METHOD s_open_stream(STG FAR *p, const char FAR *name, void FAR *r1, u
     return open((struct node FAR *)p, name, mode, K_STREAM, (void FAR * FAR *)pp);
 }
 
+/**
+ * @brief IStorage's CreateStorage.
+ * @param p the storage
+ * @param name the new storage's name
+ * @param mode STGM_
+ * @param r1 0
+ * @param r2 0
+ * @param pp receives the new storage, or 0
+ * @return as create, or an error of the arguments
+ */
 static HR METHOD s_create_storage(STG FAR *p, const char FAR *name, u32 mode, u32 r1, u32 r2, STG FAR * FAR *pp)
 {
     OUT0(pp);
@@ -198,6 +306,17 @@ static HR METHOD s_create_storage(STG FAR *p, const char FAR *name, u32 mode, u3
     return create((struct node FAR *)p, name, mode, K_STORAGE, (void FAR * FAR *)pp);
 }
 
+/**
+ * @brief IStorage's OpenStorage.
+ * @param p the storage
+ * @param name the name of the storage in it
+ * @param pri must be 0: priority is for files only
+ * @param mode STGM_
+ * @param snb must be 0, too
+ * @param r 0
+ * @param pp receives the storage, or 0
+ * @return as open, or an error of the arguments
+ */
 static HR METHOD s_open_storage(STG FAR *p, const char FAR *name, STG FAR *pri, u32 mode, SNBP snb, u32 r, STG FAR * FAR *pp)
 {
     OUT0(pp);
@@ -214,6 +333,15 @@ static HR METHOD s_open_storage(STG FAR *p, const char FAR *name, STG FAR *pri, 
 
 /* ---- copies, into storages of anybody's ---- */
 
+/**
+ * @brief Copies all of a stream's data into another one, which can be
+ * anybody's.
+ * @param s the tree the stream is in
+ * @param e the stream
+ * @param to the other one, written to at its position
+ * @param b a buffer of 4,096 bytes
+ * @return OK, E_FULL, or another error
+ */
 static HR copy_stream(struct store FAR *s, eid e, STM FAR *to, void FAR *b)
 {
     u32 at, got, done;
@@ -227,6 +355,12 @@ static HR copy_stream(struct store FAR *s, eid e, STM FAR *to, void FAR *b)
     }
 }
 
+/**
+ * @brief Is a name in a list of names?
+ * @param snb the list, with a 0 at the end, or 0 for none
+ * @param name the name
+ * @return 1 when it is, else 0
+ */
 static int listed(SNBP snb, const char FAR *name)
 {
     if (snb)
@@ -239,7 +373,19 @@ static int listed(SNBP snb, const char FAR *name)
 #define NO_STREAMS  1
 #define NO_STORAGES 2
 
-/** @brief All of a storage's elements into another, beside what that has. */
+/**
+ * @brief Copies what is in a storage into another one, which can be anybody's.
+ * Streams of the same name are replaced; storages get the new elements beside
+ * what they have.
+ * @param s the tree the storage is in
+ * @param dir the storage
+ * @param snb the names of elements that are left out, or 0; for this storage
+ *         only, not for those in it
+ * @param no what else is left out: NO_STREAMS, NO_STORAGES
+ * @param to the other storage
+ * @param b a buffer of 4,096 bytes
+ * @return OK or an error
+ */
 static HR copy_all(struct store FAR *s, eid dir, SNBP snb, int no, STG FAR *to, void FAR *b)
 {
     struct info FAR *i = (struct info FAR *)mem_get(sizeof *i);
@@ -294,6 +440,16 @@ static HR copy_all(struct store FAR *s, eid dir, SNBP snb, int no, STG FAR *to, 
     return h;
 }
 
+/**
+ * @brief IStorage's CopyTo: copies what is in the storage, its class and its
+ * state bits.
+ * @param p the storage
+ * @param count how many identifiers there are in no
+ * @param no interfaces whose elements are left out: IStream, IStorage
+ * @param snb the names of elements that are left out, or 0
+ * @param to the storage to copy to
+ * @return OK, E_ACCESS, or another error
+ */
 static HR METHOD s_copy(STG FAR *p, u32 count, RGUID no, SNBP snb, STG FAR *to)
 {
     ME(p);
@@ -328,6 +484,16 @@ static HR METHOD s_copy(STG FAR *p, u32 count, RGUID no, SNBP snb, STG FAR *to)
     return h;
 }
 
+/**
+ * @brief IStorage's MoveElementTo: copies an element into another storage, and
+ * deletes it here if it is to be moved.
+ * @param p the storage
+ * @param name the element's name
+ * @param to the other storage
+ * @param newname its name there
+ * @param flags 0 to move it, 1 to copy it
+ * @return OK, E_NOTFOUND, E_ACCESS when it is open, or another error
+ */
 static HR METHOD s_move(STG FAR *p, const char FAR *name, STG FAR *to, const char FAR *newname, u32 flags)
 {
     ME(p);
@@ -396,6 +562,15 @@ static HR METHOD s_move(STG FAR *p, const char FAR *name, STG FAR *to, const cha
 
 /* ---- commit, revert ---- */
 
+/**
+ * @brief IStorage's Commit: writes the changes of a transacted storage into the
+ * storage it was opened from, or a root's into the file. For a direct root,
+ * what is not in the file yet is written.
+ * @param p the storage
+ * @param flags STGC_ (root_commit)
+ * @return OK, E_ACCESS when it is open to read only, E_NOTCURRENT, or another
+ *         error
+ */
 static HR METHOD s_commit(STG FAR *p, u32 flags)
 {
     ME(p);
@@ -428,6 +603,12 @@ static HR METHOD s_commit(STG FAR *p, u32 flags)
     return h;
 }
 
+/**
+ * @brief IStorage's Revert: gives up the changes since the last commit. What
+ * was opened from a transacted storage is useless afterwards.
+ * @param p the storage
+ * @return OK, E_REVERTED or E_HANDLE
+ */
 static HR METHOD s_revert(STG FAR *p)
 {
     ME(p);
@@ -442,6 +623,13 @@ static HR METHOD s_revert(STG FAR *p)
 
 /* ---- elements ---- */
 
+/**
+ * @brief IStorage's DestroyElement: deletes an element, with all that is in it.
+ * Who has it open finds it reverted.
+ * @param p the storage
+ * @param name the element's name
+ * @return OK, E_NOTFOUND, E_ACCESS, or another error
+ */
 static HR METHOD s_destroy(STG FAR *p, const char FAR *name)
 {
     ME(p);
@@ -456,6 +644,13 @@ static HR METHOD s_destroy(STG FAR *p, const char FAR *name)
     return n->s->op->remove(n->s, n->e, e);
 }
 
+/**
+ * @brief IStorage's RenameElement.
+ * @param p the storage
+ * @param name the element's name
+ * @param newname the name it is to have
+ * @return OK, E_NOTFOUND, E_EXISTS, E_ACCESS when it is open, or another error
+ */
 static HR METHOD s_rename(STG FAR *p, const char FAR *name, const char FAR *newname)
 {
     ME(p);
@@ -472,8 +667,17 @@ static HR METHOD s_rename(STG FAR *p, const char FAR *name, const char FAR *newn
     return n->s->op->rename(n->s, n->e, e, newname);
 }
 
-/** @brief Times of a storage in it. Streams have none; the access time is not
- * kept. */
+/**
+ * @brief IStorage's SetElementTimes: the times of a storage in this one.
+ * Streams have none.
+ * @param p the storage
+ * @param name the element's name
+ * @param ct the time it was made, or 0 to leave it
+ * @param at the time of the last access, which is not kept
+ * @param mt the time of the last change, or 0 to leave it
+ * @return OK, E_NOTFOUND, also for a stream, E_ACCESS when it is open, or
+ *         another error
+ */
 static HR METHOD s_times(STG FAR *p, const char FAR *name, const u32 FAR *ct, const u32 FAR *at, const u32 FAR *mt)
 {
     ME(p);
@@ -498,6 +702,12 @@ static HR METHOD s_times(STG FAR *p, const char FAR *name, const u32 FAR *ct, co
     return what ? n->s->op->set(n->s, e, &i, what) : OK;
 }
 
+/**
+ * @brief IStorage's SetClass: the class the storage's data belongs to.
+ * @param p the storage
+ * @param id the class
+ * @return OK, E_ACCESS, or another error
+ */
 static HR METHOD s_class(STG FAR *p, RGUID id)
 {
     ME(p);
@@ -512,6 +722,13 @@ static HR METHOD s_class(STG FAR *p, RGUID id)
     return n->s->op->set(n->s, n->e, &i, I_CLSID);
 }
 
+/**
+ * @brief IStorage's SetStateBits.
+ * @param p the storage
+ * @param bits the new values
+ * @param mask which bits are to be changed
+ * @return OK, E_ACCESS, or another error
+ */
 static HR METHOD s_bits(STG FAR *p, u32 bits, u32 mask)
 {
     ME(p);
@@ -525,7 +742,14 @@ static HR METHOD s_bits(STG FAR *p, u32 bits, u32 mask)
     return n->s->op->set(n->s, n->e, &i, I_BITS);
 }
 
-/** @brief An element's STATSTG. */
+/**
+ * @brief Fills in an element's STATSTG.
+ * @param i what is known of the element
+ * @param flags 1 to leave out the name, else it is in the running task's memory
+ *         and the caller's to free
+ * @param st receives it
+ * @return OK or E_MEMORY
+ */
 static HR stat_of(const struct info FAR *i, u32 flags, STAT FAR *st)
 {
     fzero(st, sizeof *st);
@@ -544,6 +768,13 @@ static HR stat_of(const struct info FAR *i, u32 flags, STAT FAR *st)
     return OK;
 }
 
+/**
+ * @brief IStorage's Stat. A root has the file's name.
+ * @param p the storage
+ * @param st receives what is known of it
+ * @param flags 1 to leave out the name, else the caller frees it
+ * @return OK, E_MEMORY, or another error
+ */
 static HR METHOD s_stat(STG FAR *p, STAT FAR *st, u32 flags)
 {
     ME(p);
@@ -567,6 +798,16 @@ static HR METHOD s_stat(STG FAR *p, STAT FAR *st, u32 flags)
 
 /* ---- IEnumSTATSTG: it knows the last name it gave, no more ---- */
 
+/**
+ * @brief IStorage's EnumElements: an enumerator for the elements in the
+ * storage.
+ * @param p the storage
+ * @param r1 0
+ * @param r2 0
+ * @param r3 0
+ * @param pp receives the enumerator, or 0
+ * @return OK, E_ACCESS when the storage is open to write only, or another error
+ */
 static HR METHOD s_enum(STG FAR *p, u32 r1, void FAR *r2, u32 r3, void FAR * FAR *pp)
 {
     ME(p);
@@ -586,11 +827,34 @@ static HR METHOD s_enum(STG FAR *p, u32 r1, void FAR *r2, u32 r3, void FAR * FAR
     return OK;
 }
 
+/**
+ * @brief IEnumSTATSTG's QueryInterface.
+ * @param n the enumerator
+ * @param iid the interface asked for
+ * @param pp receives the interface
+ * @return as node_query
+ */
 static HR  METHOD e_query(struct node FAR *n, RGUID iid, void FAR * FAR *pp) { return node_query(n, iid, pp); }
+/**
+ * @brief IEnumSTATSTG's AddRef.
+ * @param n the enumerator
+ * @return the new count
+ */
 static u32 METHOD e_addref(struct node FAR *n) { return node_addref(n); }
+/**
+ * @brief IEnumSTATSTG's Release.
+ * @param n the enumerator
+ * @return the new count
+ */
 static u32 METHOD e_release(struct node FAR *n) { return node_release(n); }
 
-/** @brief The next one, and it is the last given now. (pos: one has been) */
+/**
+ * @brief Goes on to the next element. The enumerator knows only the last name
+ * it gave, so elements may come and go meanwhile.
+ * @param n the enumerator
+ * @param i receives what is known of the element
+ * @return OK, E_NOTFOUND behind the last one, or another error
+ */
 static HR step(struct node FAR *n, struct info FAR *i)
 {
     eid e;
@@ -601,6 +865,14 @@ static HR step(struct node FAR *n, struct info FAR *i)
     return OK;
 }
 
+/**
+ * @brief IEnumSTATSTG's Next.
+ * @param n the enumerator
+ * @param count how many elements are wanted
+ * @param st receives them; the caller frees the names
+ * @param got receives how many there were; may be 0 when count is 1
+ * @return OK, S_FALSE_ when there were fewer, or an error
+ */
 static HR METHOD e_next(struct node FAR *n, u32 count, STAT FAR *st, u32 FAR *got)
 {
     struct info i;
@@ -628,6 +900,12 @@ static HR METHOD e_next(struct node FAR *n, u32 count, STAT FAR *st, u32 FAR *go
     return h == E_NOTFOUND ? S_FALSE_ : h;
 }
 
+/**
+ * @brief IEnumSTATSTG's Skip.
+ * @param n the enumerator
+ * @param count how many elements to leave out
+ * @return OK, S_FALSE_ when there were fewer, or an error
+ */
 static HR METHOD e_skip(struct node FAR *n, u32 count)
 {
     struct info i;
@@ -638,6 +916,11 @@ static HR METHOD e_skip(struct node FAR *n, u32 count)
     return h == E_NOTFOUND ? S_FALSE_ : h;
 }
 
+/**
+ * @brief IEnumSTATSTG's Reset: begins again with the first element.
+ * @param n the enumerator
+ * @return OK, E_REVERTED or E_HANDLE
+ */
 static HR METHOD e_reset(struct node FAR *n)
 {
     ALIVE;
@@ -645,6 +928,12 @@ static HR METHOD e_reset(struct node FAR *n)
     return OK;
 }
 
+/**
+ * @brief IEnumSTATSTG's Clone: another enumerator that is at the same place.
+ * @param n the enumerator
+ * @param pp receives the new one, or 0
+ * @return OK, E_MEMORY, or another error
+ */
 static HR METHOD e_clone(struct node FAR *n, void FAR * FAR *pp)
 {
     struct node FAR *k;
@@ -663,12 +952,35 @@ static HR METHOD e_clone(struct node FAR *n, void FAR * FAR *pp)
 
 /* ---- IRootStorage ---- */
 
+/**
+ * @brief IRootStorage's QueryInterface.
+ * @param p the IRootStorage
+ * @param iid the interface asked for
+ * @param pp receives the interface
+ * @return as node_query
+ */
 static HR  METHOD r_query(u8 FAR *p, RGUID iid, void FAR * FAR *pp) { return node_query((struct node FAR *)(p - OFFVROOT), iid, pp); }
+/**
+ * @brief IRootStorage's AddRef.
+ * @param p the IRootStorage
+ * @return the new count
+ */
 static u32 METHOD r_addref(u8 FAR *p) { return node_addref((struct node FAR *)(p - OFFVROOT)); }
+/**
+ * @brief IRootStorage's Release.
+ * @param p the IRootStorage
+ * @return the new count
+ */
 static u32 METHOD r_release(u8 FAR *p) { return node_release((struct node FAR *)(p - OFFVROOT)); }
 
-/** @brief The storage goes on in a copy of its file, which is made new; the old
- * one is left as it is. */
+/**
+ * @brief IRootStorage's SwitchToFile: the storage goes on in a copy of its
+ * file, which is made new. The old file is left as it is.
+ * @param p the IRootStorage
+ * @param name the new file's name; what is in such a file already is lost
+ * @return OK, E_NOTFILE when the storage is not a file's root, E_NAME, or
+ *         another error
+ */
 static HR METHOD r_switch(u8 FAR *p, const char FAR *name)
 {
     struct node FAR *n = (struct node FAR *)(p - OFFVROOT);

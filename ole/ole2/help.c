@@ -7,12 +7,26 @@
 
 /* ---- streams read and written whole ---- */
 
+/**
+ * @brief Reads from a stream; all the bytes must be there.
+ * @param s the stream
+ * @param p receives the bytes
+ * @param n how many
+ * @return OK, E_READFAULT when there are fewer, or the stream's error
+ */
 HRES stm_read(STM FAR *s, void FAR *p, DWORD n)
 {
     DWORD got = 0;
     TRY(s->v->Read(s, p, n, &got));
     return got == n ? OK : E_READFAULT;
 }
+/**
+ * @brief Writes to a stream; all the bytes must go in.
+ * @param s the stream
+ * @param p the bytes
+ * @param n how many
+ * @return OK, E_FAIL when not all were written, or the stream's error
+ */
 HRES stm_write(STM FAR *s, const void FAR *p, DWORD n)
 {
     DWORD got = 0;
@@ -20,7 +34,12 @@ HRES stm_write(STM FAR *s, const void FAR *p, DWORD n)
     return got == n ? OK : E_FAIL;
 }
 
-/** @brief OLE2.18 */
+/**
+ * @brief OLE2.18, ReadClassStg: the class a storage's data belongs to.
+ * @param g the storage
+ * @param out receives the class
+ * @return OK, E_ARG, or the storage's error
+ */
 HRES API READCLASSSTG(STG FAR *g, GUID FAR *out)
 {
     STAT st;
@@ -30,14 +49,24 @@ HRES API READCLASSSTG(STG FAR *g, GUID FAR *out)
     *out = st.clsid;
     return OK;
 }
-/** @brief OLE2.19 */
+/**
+ * @brief OLE2.19, WriteClassStg: sets the class a storage's data belongs to.
+ * @param g the storage
+ * @param c the class
+ * @return OK, E_ARG, or the storage's error
+ */
 HRES API WRITECLASSSTG(STG FAR *g, RGUID c)
 {
     if (!VALID(g) || !ISVALIDIID(c))
         return E_ARG;
     return g->v->SetClass(g, c);
 }
-/** @brief OLE2.20 */
+/**
+ * @brief OLE2.20, ReadClassStm: reads a class from a stream, 16 bytes.
+ * @param s the stream
+ * @param out receives the class, GUID_NULL when it cannot be read
+ * @return OK, E_ARG, E_READFAULT, or the stream's error
+ */
 HRES API READCLASSSTM(STM FAR *s, GUID FAR *out)
 {
     HRES h;
@@ -48,7 +77,12 @@ HRES API READCLASSSTM(STM FAR *s, GUID FAR *out)
         *out = guid_null;
     return h;
 }
-/** @brief OLE2.21 */
+/**
+ * @brief OLE2.21, WriteClassStm: writes a class into a stream, 16 bytes.
+ * @param s the stream
+ * @param c the class
+ * @return OK, E_ARG, or the stream's error
+ */
 HRES API WRITECLASSSTM(STM FAR *s, RGUID c)
 {
     if (!VALID(s) || !ISVALIDIID(c))
@@ -56,7 +90,13 @@ HRES API WRITECLASSSTM(STM FAR *s, RGUID c)
     return stm_write(s, c, 16);
 }
 
-/** @brief OLE2.24: an object's class, then what it writes. */
+/**
+ * @brief OLE2.24, OleSaveToStream: writes an object into a stream: its class,
+ * then what it writes itself.
+ * @param p the object's IPersistStream
+ * @param s the stream
+ * @return OK, E_ARG, or an error of the object or the stream
+ */
 HRES API OLESAVETOSTREAM(PSTM FAR *p, STM FAR *s)
 {
     GUID c;
@@ -66,7 +106,15 @@ HRES API OLESAVETOSTREAM(PSTM FAR *p, STM FAR *s)
     TRY(WRITECLASSSTM(s, &c));
     return p->v->Save(p, s, TRUE);
 }
-/** @brief OLE2.25 */
+/**
+ * @brief OLE2.25, OleLoadFromStream: makes an object from what OleSaveToStream
+ * has written.
+ * @param s the stream
+ * @param iid the interface wanted
+ * @param pp receives the object, counted for the caller, or 0
+ * @return OK, E_ARG, or an error of the stream, of making the object, or of the
+ *         object
+ */
 HRES API OLELOADFROMSTREAM(STM FAR *s, RGUID iid, void FAR * FAR *pp)
 {
     GUID c;
@@ -86,7 +134,14 @@ HRES API OLELOADFROMSTREAM(STM FAR *s, RGUID iid, void FAR * FAR *pp)
 
 /* ---- texts: their length with the NUL, then they ---- */
 
-/** @brief OLE2.33. @param pp receives the text, the caller's; 0 for none */
+/**
+ * @brief OLE2.33, ReadStringStream: reads a text from a stream: its length with
+ * the NUL, 4 bytes, then the text.
+ * @param s the stream
+ * @param pp receives the text, which the caller frees, or 0 when the length is
+ *         0
+ * @return OK, E_FAIL for a length above 32,767, E_MEMORY, or the stream's error
+ */
 HRES API READSTRINGSTREAM(STM FAR *s, LPSTR FAR *pp)
 {
     DWORD n;
@@ -110,7 +165,13 @@ HRES API READSTRINGSTREAM(STM FAR *s, LPSTR FAR *pp)
     *pp = t;
     return OK;
 }
-/** @brief OLE2.34 */
+/**
+ * @brief OLE2.34, WriteStringStream: writes a text as ReadStringStream reads
+ * it.
+ * @param s the stream
+ * @param t the text, or 0 for none
+ * @return OK or the stream's error
+ */
 HRES API WRITESTRINGSTREAM(STM FAR *s, LPCSTR t)
 {
     DWORD n = t ? lstrlen(t) + 1 : 0;
@@ -118,7 +179,14 @@ HRES API WRITESTRINGSTREAM(STM FAR *s, LPCSTR t)
     return n ? stm_write(s, t, n) : OK;
 }
 
-/** @brief OLE2.43 */
+/**
+ * @brief OLE2.43, OpenOrCreateStream: opens a stream in a storage to read and
+ * write, and makes it when it is not there.
+ * @param g the storage
+ * @param name the stream's name
+ * @param pp receives the stream
+ * @return OK or the storage's error
+ */
 HRES API OPENORCREATESTREAM(STG FAR *g, LPCSTR name, STM FAR * FAR *pp)
 {
     HRES h = g->v->CreateStream(g, name, M_RWX, 0, 0, pp);
@@ -129,7 +197,14 @@ HRES API OPENORCREATESTREAM(STG FAR *g, LPCSTR name, STM FAR * FAR *pp)
 
 static const char s_compobj[] = "\1CompObj", s_ole[] = "\1Ole";
 
-/** @brief A clipboard format: 0, -1 and a number, or the length of its name. */
+/**
+ * @brief Writes a clipboard format into a stream: 0 for none, -1 and the number
+ * for one of Windows's, or the name of a registered one, which has other
+ * numbers elsewhere.
+ * @param s the stream
+ * @param cf the format, or 0
+ * @return OK, E_CLIPFORMAT when it has no name, or the stream's error
+ */
 static HRES format_out(STM FAR *s, WORD cf)
 {
     DWORD d[2];
@@ -143,6 +218,14 @@ static HRES format_out(STM FAR *s, WORD cf)
     d[1] = cf;
     return stm_write(s, d, cf ? 8 : 4);
 }
+/**
+ * @brief Reads a clipboard format from a stream. A registered one is registered
+ * here, too.
+ * @param s the stream
+ * @param cf receives the format, or 0
+ * @return OK, S_MACFORMAT for one of a Macintosh's, whose number is not given,
+ *         E_CLIPFORMAT, or the stream's error
+ */
 static HRES format_in(STM FAR *s, WORD FAR *cf)
 {
     DWORD n;
@@ -167,7 +250,14 @@ static HRES format_in(STM FAR *s, WORD FAR *cf)
     return *cf ? OK : E_CLIPFORMAT;
 }
 
-/** @brief OLE2.75 */
+/**
+ * @brief OLE2.75, WriteFmtUserTypeStg: notes in a storage, in its stream
+ * \1CompObj, what its object is called and which format its data has.
+ * @param g the storage, whose class is set already
+ * @param cf the clipboard format, or 0
+ * @param type the name for users, or 0
+ * @return OK, E_ARG, E_CLIPFORMAT, or the storage's error
+ */
 HRES API WRITEFMTUSERTYPESTG(STG FAR *g, WORD cf, LPCSTR type)
 {
     struct { DWORD mark, version, rest; GUID clsid; } head;
@@ -199,8 +289,17 @@ HRES API WRITEFMTUSERTYPESTG(STG FAR *g, WORD cf, LPCSTR type)
     return h;
 }
 
-/** @brief OLE2.74. Microsoft's refuses a stream another version of Windows has
- * written (DV_E_CLIPFORMAT): a document from there would have no type here. */
+/**
+ * @brief OLE2.74, ReadFmtUserTypeStg: reads what WriteFmtUserTypeStg has noted.
+ * Microsoft's library refuses what another version of Windows has written
+ * (DV_E_CLIPFORMAT); it is read here, as a document from there would have no
+ * type otherwise.
+ * @param g the storage
+ * @param pcf receives the clipboard format, may be 0
+ * @param ptype receives the name, which the caller frees, may be 0
+ * @return OK, E_ARG, E_CLIPFORMAT for a stream of another kind, or the
+ *         storage's error
+ */
 HRES API READFMTUSERTYPESTG(STG FAR *g, WORD FAR *pcf, LPSTR FAR *ptype)
 {
     BYTE head[28];
@@ -239,8 +338,11 @@ typedef struct OLEHEAD { DWORD version, flags, update, reserved, moniker; } OLEH
 #define FL_DOCUMENT 2L
 #define FL_CONVERT  4L
 
-/** @brief A storage's \1Ole bits as they are, whoever wrote them. @return 0
- * when it has none */
+/**
+ * @brief Reads the bits in a storage's stream \1Ole, whoever wrote it.
+ * @param g the storage
+ * @return the bits, FL_; 0 when there is no such stream
+ */
 static DWORD bits_get(STG FAR *g)
 {
     OLEHEAD o;
@@ -253,9 +355,17 @@ static DWORD bits_get(STG FAR *g)
     return BAD(h) ? 0 : o.flags;
 }
 
-/** @brief OLE2.65. The bits that are there stay. reserved goes nowhere, as in
- * Microsoft's. (An object's link and moniker: with the objects, to come.)
- * @param ps receives the stream, open behind what is written, or 0 */
+/**
+ * @brief OLE2.65, WriteOleStg: writes a storage's stream \1Ole. The bits that
+ * are there stay. An object's link and moniker are not written yet: they come
+ * with the objects.
+ * @param g the storage
+ * @param obj the object, not used yet
+ * @param reserved not used, as in Microsoft's
+ * @param ps receives the stream, positioned behind what is written, which the
+ *         caller releases; may be 0
+ * @return OK, E_ARG, or the storage's error
+ */
 HRES API WRITEOLESTG(STG FAR *g, UNK FAR *obj, DWORD reserved, STM FAR * FAR *ps)
 {
     OLEHEAD o = { OLE_VERSION, 0, 0, 0, 0 };
@@ -279,7 +389,17 @@ HRES API WRITEOLESTG(STG FAR *g, UNK FAR *obj, DWORD reserved, STM FAR * FAR *ps
     return h;
 }
 
-/** @brief OLE2.66. Each output can be 0. @param pmk the moniker: none yet */
+/**
+ * @brief OLE2.66, ReadOleStg: reads a storage's stream \1Ole.
+ * @param g the storage
+ * @param flags receives the bits, FL_, may be 0
+ * @param update receives how a link is brought up to date, may be 0
+ * @param reserved receives the third number, may be 0
+ * @param pmk receives the moniker, always 0 so far; may be 0
+ * @param ps receives the stream, positioned behind the head, which the caller
+ *         releases; may be 0
+ * @return OK, E_ARG, E_CLIPFORMAT for another version, or the storage's error
+ */
 HRES API READOLESTG(STG FAR *g, DWORD FAR *flags, DWORD FAR *update, DWORD FAR *reserved, void FAR * FAR *pmk, STM FAR * FAR *ps)
 {
     OLEHEAD o;
@@ -307,7 +427,14 @@ HRES API READOLESTG(STG FAR *g, DWORD FAR *flags, DWORD FAR *update, DWORD FAR *
     return h;
 }
 
-/** @brief A bit there set or cleared; the stream made when there is none. */
+/**
+ * @brief Sets or clears a bit in a storage's stream \1Ole, which is made when
+ * there is none.
+ * @param g the storage
+ * @param bit the bit, FL_
+ * @param on TRUE to set it, FALSE to clear it
+ * @return OK, E_ARG, or the storage's error
+ */
 static HRES bit_set(STG FAR *g, DWORD bit, BOOL on)
 {
     OLEHEAD o = { OLE_VERSION, 0, 0, 0, 0 }, was;
@@ -325,18 +452,43 @@ static HRES bit_set(STG FAR *g, DWORD bit, BOOL on)
     RELEASE(s);
     return h;
 }
-/** @brief OLE2.63 */
+/**
+ * @brief OLE2.63, SetDocumentBitStg: notes whether a storage is a document of
+ * its own, not an object in one.
+ * @param g the storage
+ * @param on TRUE when it is
+ * @return OK, E_ARG, or the storage's error
+ */
 HRES API SETDOCUMENTBITSTG(STG FAR *g, BOOL on) { return bit_set(g, FL_DOCUMENT, on); }
-/** @brief OLE2.64 */
+/**
+ * @brief OLE2.64, GetDocumentBitStg: is a storage a document of its own?
+ * @param g the storage
+ * @return OK when it is, NO (S_FALSE) when not, or E_ARG
+ */
 HRES API GETDOCUMENTBITSTG(STG FAR *g) { return VALID(g) ? bits_get(g) & FL_DOCUMENT ? OK : NO : E_ARG; }
-/** @brief OLE2.83: the object is to be converted when it is loaded. */
+/**
+ * @brief OLE2.83, SetConvertStg: notes that the object in a storage is to be
+ * converted when it is loaded the next time.
+ * @param g the storage
+ * @param on TRUE when it is to be
+ * @return OK, E_ARG, or the storage's error
+ */
 HRES API SETCONVERTSTG(STG FAR *g, BOOL on) { return bit_set(g, FL_CONVERT, on); }
-/** @brief OLE2.82 */
+/**
+ * @brief OLE2.82, GetConvertStg: is the object in a storage to be converted?
+ * @param g the storage
+ * @return OK when it is, NO (S_FALSE) when not, or E_ARG
+ */
 HRES API GETCONVERTSTG(STG FAR *g) { return VALID(g) ? bits_get(g) & FL_CONVERT ? OK : NO : E_ARG; }
 
 /* ---- classes in the registration database ---- */
 
-/** @brief A class's key. */
+/**
+ * @brief Opens a class's key in the registration database.
+ * @param c the class
+ * @param key receives the key, which the caller closes
+ * @return ERROR_SUCCESS or the registration function's error
+ */
 static LONG class_key(RGUID c, HKEY FAR *key)
 {
     char name[60];
@@ -349,7 +501,14 @@ static LONG class_key(RGUID c, HKEY FAR *key)
 }
 static const char s_auto[] = "AutoConvertTo";
 
-/** @brief OLE2.80 */
+/**
+ * @brief OLE2.80, OleGetAutoConvert: the class that objects of a class are to
+ * be converted to without asking.
+ * @param c the class
+ * @param out receives the other class, or GUID_NULL
+ * @return OK, E_ARG, E_NOCLASS when the class is not registered, or E_NOKEY
+ *         when it is not to be converted
+ */
 HRES API OLEGETAUTOCONVERT(RGUID c, GUID FAR *out)
 {
     char t[60];
@@ -365,7 +524,14 @@ HRES API OLEGETAUTOCONVERT(RGUID c, GUID FAR *out)
     RegCloseKey(key);
     return r == ERROR_SUCCESS && t[0] ? CLSIDFROMSTRING(t, out) : E_NOKEY;
 }
-/** @brief OLE2.81. @param to the null class: none any more */
+/**
+ * @brief OLE2.81, OleSetAutoConvert: has objects of a class converted to
+ * another one from now on.
+ * @param c the class
+ * @param to the other class, or GUID_NULL for none any more
+ * @return OK, E_ARG, E_NOCLASS when the class is not registered, or
+ *         REGDB_E_WRITEREGDB
+ */
 HRES API OLESETAUTOCONVERT(RGUID c, RGUID to)
 {
     LPSTR t;
@@ -388,7 +554,11 @@ HRES API OLESETAUTOCONVERT(RGUID c, RGUID to)
     return r == ERROR_SUCCESS ? OK : 0x80040151L;       /* REGDB_E_WRITEREGDB */
 }
 
-/** @brief OLE2.98: the class that stands for this one now. */
+/**
+ * @brief OLE2.98, changes a class into the one that stands for it now, by its
+ * keys AutoConvertTo or TreatAs.
+ * @param c the class; left as it is when there is none
+ */
 void API UPDATECLSID(GUID FAR *c)
 {
     GUID n;
@@ -398,11 +568,27 @@ void API UPDATECLSID(GUID FAR *c)
 
 /* ---- a file's class ---- */
 
+/**
+ * @brief The value of a hexadecimal digit.
+ * @param ch the character, capital or small
+ * @return 0 to 15, or -1 when it is none
+ */
 static int hex(int ch)
 {
     return ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
 }
+/**
+ * @brief Skips blanks and tabs.
+ * @param p the text
+ * @return the first other character
+ */
 static LPSTR blanks(LPSTR p) { while (*p == ' ' || *p == '\t') p++; return p; }
+/**
+ * @brief Reads a decimal number, and the comma behind it if there is one.
+ * @param p the text
+ * @param n receives the number, which can have a sign
+ * @return the place behind it
+ */
 static LPSTR number(LPSTR p, long FAR *n)
 {
     BOOL neg;
@@ -417,7 +603,14 @@ static LPSTR number(LPSTR p, long FAR *n)
     p = blanks(p);
     return *p == ',' ? p + 1 : p;
 }
-/** @brief Hexadecimal bytes. @return how many */
+/**
+ * @brief Reads bytes written in hexadecimal digits, and the comma behind them
+ * if there is one.
+ * @param pp the text, which goes on behind them
+ * @param out receives the bytes
+ * @param most how many at most
+ * @return how many there were
+ */
 static WORD bytes(LPSTR FAR *pp, BYTE FAR *out, WORD most)
 {
     LPSTR p = blanks(*pp);
@@ -433,7 +626,14 @@ static WORD bytes(LPSTR FAR *pp, BYTE FAR *out, WORD most)
 }
 
 #define PATTERN 64
-/** @brief "offset,length,mask,value": are the file's bytes there as it says? */
+/**
+ * @brief Does a file have the bytes a rule in the registration database asks
+ * for?
+ * @param f the file
+ * @param rule "offset,length,mask,value"; the offset is from the end when it is
+ *         negative, and the mask can be left out
+ * @return TRUE when it has
+ */
 static BOOL fits(HFILE f, LPSTR rule)
 {
     BYTE mask[PATTERN], want[PATTERN], have[PATTERN];
@@ -454,6 +654,12 @@ static BOOL fits(HFILE f, LPSTR rule)
     return TRUE;
 }
 
+/**
+ * @brief Finds a file's class by the rules below the key FileType.
+ * @param f the file
+ * @param out receives the class
+ * @return TRUE when a rule fits
+ */
 static BOOL by_pattern(HFILE f, GUID FAR *out)
 {
     HKEY types, type;
@@ -476,8 +682,16 @@ static BOOL by_pattern(HFILE f, GUID FAR *out)
     return found;
 }
 
-/** @brief OLE2.168: the class in a compound file; else def, if there is one;
- * else by patterns in the file, else by its extension. */
+/**
+ * @brief OLE2.168, GetClassFile with a class to fall back on: the class a file
+ * belongs to: what a compound file says itself; else def, if there is one; else
+ * by the rules for its contents, else by its extension.
+ * @param name the file's name
+ * @param out receives the class, GUID_NULL after an error
+ * @param def the class for files that do not say themselves, or GUID_NULL
+ * @return OK, E_ARG, E_CANTOPENFILE, or E_BADEXTENSION when nothing is known of
+ *         it
+ */
 HRES API GETCLASSFILEEX(LPCSTR name, GUID FAR *out, RGUID def)
 {
     STG FAR *g;
@@ -511,7 +725,13 @@ HRES API GETCLASSFILEEX(LPCSTR name, GUID FAR *out, RGUID def)
     *out = guid_null;
     return E_BADEXTENSION;
 }
-/** @brief OLE2.57 */
+/**
+ * @brief OLE2.57, GetClassFile: the class a file belongs to: what a compound
+ * file says itself, else by the rules for its contents, else by its extension.
+ * @param name the file's name
+ * @param out receives the class, GUID_NULL after an error
+ * @return as GetClassFileEx
+ */
 HRES API GETCLASSFILE(LPCSTR name, GUID FAR *out) { return GETCLASSFILEEX(name, out, &guid_null); }
 
 /* ---- data ---- */
@@ -522,7 +742,11 @@ typedef struct MEDIUM {
     UNK FAR *owner;
 } MEDIUM;
 
-/** @brief OLE2.32: what is in a medium is given up; by its owner, if it has one. */
+/**
+ * @brief OLE2.32, ReleaseStgMedium: gives up what is in a medium. What has an
+ * owner is that one's to free, and the owner is released.
+ * @param m the medium, empty afterwards
+ */
 void API RELEASESTGMEDIUM(MEDIUM FAR *m)
 {
     OFSTRUCT of;
@@ -568,6 +792,12 @@ void API RELEASESTGMEDIUM(MEDIUM FAR *m)
     }
 }
 
+/**
+ * @brief Copies a global block.
+ * @param h the block
+ * @param flags GlobalAlloc's flags for the copy
+ * @return the copy's handle, or 0
+ */
 static HGLOBAL copy_global(HGLOBAL h, WORD flags)
 {
     DWORD n = GlobalSize(h);
@@ -590,6 +820,11 @@ static HGLOBAL copy_global(HGLOBAL h, WORD flags)
     return c;
 }
 
+/**
+ * @brief Copies a bitmap, with its dimensions.
+ * @param h the bitmap
+ * @return the copy, or 0
+ */
 static HBITMAP copy_bitmap(HBITMAP h)
 {
     BITMAP bm;
@@ -618,6 +853,11 @@ static HBITMAP copy_bitmap(HBITMAP h)
     return c;
 }
 
+/**
+ * @brief Copies a palette.
+ * @param h the palette
+ * @return the copy, or 0
+ */
 static HPALETTE copy_palette(HPALETTE h)
 {
     WORD n = 0;
@@ -639,7 +879,14 @@ static HPALETTE copy_palette(HPALETTE h)
     return c;
 }
 
-/** @brief OLE2.51: a copy of clipboard data, the caller's. */
+/**
+ * @brief OLE2.51, OleDuplicateData: copies clipboard data: a bitmap, a palette,
+ * a metafile picture with its metafile, or a global block for all others.
+ * @param h the data
+ * @param cf its clipboard format
+ * @param flags GlobalAlloc's flags for the copy, 0 for GMEM_MOVEABLE
+ * @return the copy, which is the caller's, or 0
+ */
 HANDLE API OLEDUPLICATEDATA(HANDLE h, WORD cf, WORD flags)
 {
     METAFILEPICT FAR *mp;

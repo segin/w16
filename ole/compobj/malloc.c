@@ -39,8 +39,15 @@ typedef MAL FAR *LPSTD;
 
 static LPMAL shared;                    /* the library holds one reference */
 
-/** @brief Makes an arena. @param room what one block in it needs @return its
- *         header, or NULL */
+/**
+ * @brief Makes an arena: a global block with a local heap in it, fixed in
+ * linear memory as its linear address is told to 32-bit programs.
+ * @param ctx CTX_TASK for the running task's, CTX_SHARED for one all tasks can
+ *         use
+ * @param room the bytes the largest block in it will need, 0 for an arena of
+ *         the usual size
+ * @return the arena's header, or NULL when there is no memory
+ */
 static LPARENA arena_new(DWORD ctx, WORD room)
 {
     WORD size = room < ARENA - ARENA_EXTRA ? ARENA : room + ARENA_EXTRA;
@@ -65,6 +72,11 @@ static LPARENA arena_new(DWORD ctx, WORD room)
     return a;
 }
 
+/**
+ * @brief Gives an arena's global block back to KERNEL, and all blocks in it
+ * with it.
+ * @param a the arena's header; not usable afterwards
+ */
 static void arena_free(LPARENA a)
 {
     HGLOBAL h = (HGLOBAL)LOWORD(GlobalHandle(SELECTOROF(a)));
@@ -74,7 +86,14 @@ static void arena_free(LPARENA a)
     GlobalFree(h);
 }
 
-/** @brief The arena a block is from. @return NULL if it is none of m's */
+/**
+ * @brief Finds the arena of an allocator that a block is in, by the block's
+ * selector.
+ * @param m the allocator
+ * @param p the block
+ * @return the arena's header, or NULL when the block is from none of this
+ *         allocator's arenas
+ */
 static LPARENA arena_of(LPSTD m, const void FAR *p)
 {
     LPARENA a;
@@ -86,6 +105,13 @@ static LPARENA arena_of(LPSTD m, const void FAR *p)
     return NULL;
 }
 
+/**
+ * @brief IMalloc's QueryInterface: gives out IUnknown and IMalloc.
+ * @param t the allocator
+ * @param iid the interface asked for
+ * @param pp receives the allocator, counted once more, or NULL
+ * @return S_OK, E_NOINTERFACE, or E_INVALIDARG when pp cannot be written to
+ */
 static HRES METHOD mal_query(LPMAL t, RGUID iid, void FAR * FAR *pp)
 {
     if (IsBadWritePtr(pp, sizeof *pp))
@@ -98,11 +124,22 @@ static HRES METHOD mal_query(LPMAL t, RGUID iid, void FAR * FAR *pp)
     return S_OK;
 }
 
+/**
+ * @brief IMalloc's AddRef: counts one more user.
+ * @param t the allocator
+ * @return the new count
+ */
 static DWORD METHOD mal_addref(LPMAL t)
 {
     return ++((LPSTD)t)->refs;
 }
 
+/**
+ * @brief IMalloc's Release: counts one user less, and frees all arenas with the
+ * last. The arena the allocator itself is in goes last.
+ * @param t the allocator
+ * @return the new count, 0 when the allocator is gone
+ */
 static DWORD METHOD mal_release(LPMAL t)
 {
     LPSTD m = (LPSTD)t;
@@ -122,6 +159,14 @@ static DWORD METHOD mal_release(LPMAL t)
     return 0;
 }
 
+/**
+ * @brief IMalloc's Alloc: a block from the first arena that has room, or from a
+ * new one.
+ * @param t the allocator
+ * @param cb the bytes wanted; 0 and 1 give a block of 2
+ * @return the block, not cleared, or NULL when there is no memory or cb is more
+ *         than one segment holds
+ */
 static void FAR *METHOD mal_alloc(LPMAL t, DWORD cb)
 {
     LPSTD m = (LPSTD)t;
@@ -145,12 +190,23 @@ static void FAR *METHOD mal_alloc(LPMAL t, DWORD cb)
     return p ? MAKELP(SELECTOROF(a), p) : NULL;
 }
 
+/**
+ * @brief IMalloc's Free. A block that is not this allocator's is left alone.
+ * @param t the allocator
+ * @param p the block, may be NULL
+ */
 static void METHOD mal_free(LPMAL t, void FAR *p)
 {
     if (p && arena_of((LPSTD)t, p))
         seg_free(SELECTOROF(p), OFFSETOF(p));
 }
 
+/**
+ * @brief IMalloc's GetSize.
+ * @param t the allocator
+ * @param p the block
+ * @return its bytes, 0 when it is not this allocator's, FFFFFFFFh for NULL
+ */
 static DWORD METHOD mal_getsize(LPMAL t, void FAR *p)
 {
     if (!p)
@@ -158,6 +214,15 @@ static DWORD METHOD mal_getsize(LPMAL t, void FAR *p)
     return arena_of((LPSTD)t, p) ? seg_size(SELECTOROF(p), OFFSETOF(p)) : 0;
 }
 
+/**
+ * @brief IMalloc's Realloc: a block made larger or smaller, where it is if that
+ * is possible, else in a new place with what it held copied there.
+ * @param t the allocator
+ * @param p the block; NULL for a new one
+ * @param cb the bytes wanted; 0 frees the block
+ * @return the block's address now, or NULL: then p is still as it was, unless
+ *         cb is 0
+ */
 static void FAR *METHOD mal_realloc(LPMAL t, void FAR *p, DWORD cb)
 {
     void FAR *to;
@@ -182,6 +247,12 @@ static void FAR *METHOD mal_realloc(LPMAL t, void FAR *p, DWORD cb)
     return to;
 }
 
+/**
+ * @brief IMalloc's DidAlloc.
+ * @param t the allocator
+ * @param p the block
+ * @return 1 when it is this allocator's, 0 when not, -1 for NULL
+ */
 static int METHOD mal_didalloc(LPMAL t, void FAR *p)
 {
     if (!p)
@@ -189,6 +260,10 @@ static int METHOD mal_didalloc(LPMAL t, void FAR *p)
     return arena_of((LPSTD)t, p) && seg_size(SELECTOROF(p), OFFSETOF(p)) != 0;
 }
 
+/**
+ * @brief IMalloc's HeapMinimize. There is nothing to be done.
+ * @param t the allocator, not used
+ */
 static void METHOD mal_minimize(LPMAL t)
 {
     (void)t;
@@ -198,7 +273,15 @@ static const IMALVTBL mal_vtbl = {
     mal_query, mal_addref, mal_release, mal_alloc, mal_realloc, mal_free, mal_getsize, mal_didalloc, mal_minimize
 };
 
-/** @brief COMPOBJ.71: an allocator of one's own. */
+/**
+ * @brief COMPOBJ.71, CoCreateStandardMalloc: makes a new allocator with one
+ * arena, in which the allocator itself lives too.
+ * @param ctx CTX_TASK or CTX_SHARED
+ * @param pp receives the allocator, with one reference that is the caller's, or
+ *         NULL
+ * @return S_OK, E_OUTOFMEMORY, or E_INVALIDARG for another context or a pp that
+ *         cannot be written to
+ */
 HRES API COCREATESTANDARDMALLOC(DWORD ctx, LPMAL FAR *pp)
 {
     LPARENA a;
@@ -226,7 +309,12 @@ HRES API COCREATESTANDARDMALLOC(DWORD ctx, LPMAL FAR *pp)
     return S_OK;
 }
 
-/** @brief The shared allocator, made when first asked for. */
+/**
+ * @brief The library's one allocator for memory that all tasks share, made when
+ * it is first asked for.
+ * @return the allocator, not counted for the caller, or NULL when there is no
+ *         memory
+ */
 LPMAL shared_malloc(void)
 {
     if (!shared)
@@ -234,7 +322,9 @@ LPMAL shared_malloc(void)
     return shared;
 }
 
-/** @brief The library goes. */
+/**
+ * @brief Releases the shared allocator when the library is unloaded.
+ */
 void malloc_exit(void)
 {
     if (shared)
@@ -242,7 +332,12 @@ void malloc_exit(void)
     shared = NULL;
 }
 
-/** @brief An allocator by its context, not counted. @return NULL: none */
+/**
+ * @brief Finds the allocator that stands for a context.
+ * @param ctx CTX_TASK or CTX_SHARED
+ * @return the allocator, not counted for the caller; NULL for another context,
+ *         without CoInitialize, or without memory
+ */
 static LPMAL by_ctx(DWORD ctx)
 {
     LPETASK t;
@@ -252,7 +347,14 @@ static LPMAL by_ctx(DWORD ctx)
     return t ? t->task : NULL;
 }
 
-/** @brief COMPOBJ.4. The caller releases it. */
+/**
+ * @brief COMPOBJ.4, CoGetMalloc: the running task's allocator, or the shared
+ * one.
+ * @param ctx CTX_TASK or CTX_SHARED
+ * @param pp receives the allocator, which the caller releases, or NULL
+ * @return S_OK, CO_E_NOTINITIALIZED before CoInitialize, E_OUTOFMEMORY, or
+ *         E_INVALIDARG
+ */
 HRES API COGETMALLOC(DWORD ctx, LPMAL FAR *pp)
 {
     LPMAL m;
@@ -269,7 +371,12 @@ HRES API COGETMALLOC(DWORD ctx, LPMAL FAR *pp)
     return S_OK;
 }
 
-/** @brief COMPOBJ.150: whose memory a pointer is. */
+/**
+ * @brief COMPOBJ.150, CoMemCtxOf: tells whose memory a block is.
+ * @param p the block
+ * @return CTX_TASK, CTX_SHARED, or CTX_UNKNOWN when it is from neither
+ *         allocator or NULL
+ */
 DWORD API COMEMCTXOF(const void FAR *p)
 {
     LPETASK t = task_rec();
@@ -282,14 +389,26 @@ DWORD API COMEMCTXOF(const void FAR *p)
     return CTX_UNKNOWN;
 }
 
-/** @brief COMPOBJ.151. @param same for CTX_SAME, a block whose context it is */
+/**
+ * @brief COMPOBJ.151, CoMemAlloc: a block from the allocator of a context.
+ * @param cb the bytes wanted
+ * @param ctx CTX_TASK, CTX_SHARED, or CTX_SAME for the context another block is
+ *         from
+ * @param same that other block, for CTX_SAME only
+ * @return the block, not cleared, or NULL
+ */
 void FAR *API COMEMALLOC(DWORD cb, DWORD ctx, const void FAR *same)
 {
     LPMAL m = by_ctx(ctx == CTX_SAME ? COMEMCTXOF(same) : ctx);
     return m ? m->v->Alloc(m, cb) : NULL;
 }
 
-/** @brief COMPOBJ.152. */
+/**
+ * @brief COMPOBJ.152, CoMemFree: frees a block.
+ * @param p the block, may be NULL
+ * @param ctx the context it is from; CTX_UNKNOWN or CTX_SAME to have that found
+ *         out
+ */
 void API COMEMFREE(void FAR *p, DWORD ctx)
 {
     LPMAL m;
@@ -300,17 +419,31 @@ void API COMEMFREE(void FAR *p, DWORD ctx)
         m->v->Free(m, p);
 }
 
-/** @brief COMPOBJ.149, 158 and 166: operator new and delete. */
+/**
+ * @brief COMPOBJ.149, C++'s operator delete for a block of any context, for
+ * OLE2THK.DLL.
+ * @param p the block, may be NULL
+ */
 void API DELETE16(void FAR *p)
 {
     COMEMFREE(p, CTX_UNKNOWN);
 }
 
+/**
+ * @brief COMPOBJ.158, C++'s operator new in the running task's memory, for
+ * OLE2THK.DLL.
+ * @param cb the bytes wanted
+ * @return the block, not cleared, or NULL
+ */
 void FAR *API OPNEW16(DWORD cb)
 {
     return COMEMALLOC(cb, CTX_TASK, NULL);
 }
 
+/**
+ * @brief COMPOBJ.166, C++'s operator delete for a block of the running task's.
+ * @param p the block, may be NULL
+ */
 void API OPDELETE16(void FAR *p)
 {
     COMEMFREE(p, CTX_TASK);
@@ -321,13 +454,24 @@ void API OPDELETE16(void FAR *p)
 
 #define SHR_NULL 0xFFFFFFFFL
 
+/**
+ * @brief Changes a far address into a linear one as Win32s counts them (64 KB
+ * more than the processor does).
+ * @param p the address, may be NULL
+ * @return the linear address, 0 for NULL
+ */
 static DWORD to_linear(const void FAR *p)
 {
     return p ? GetSelectorBase(SELECTOROF(p)) + LINEAR_BASE + OFFSETOF(p) : 0;
 }
 
-/** @brief The block at a linear address. @return NULL if the allocator has no
- *         arena there */
+/**
+ * @brief Changes a linear address of Win32s's back into a far one, by the arena
+ * it lies in.
+ * @param m the allocator whose arenas are looked through
+ * @param at the linear address
+ * @return the far address, or NULL when the allocator has no arena there
+ */
 static void FAR *from_linear(LPMAL m, DWORD at)
 {
     LPARENA a;
@@ -339,6 +483,11 @@ static void FAR *from_linear(LPMAL m, DWORD at)
     return NULL;
 }
 
+/**
+ * @brief COMPOBJ.35, gives OLE2THK.DLL the shared allocator for 32-bit
+ * programs, counted once more.
+ * @return the allocator, or NULL when there is no memory
+ */
 LPMAL API SHRCREATE(void)
 {
     LPMAL m = shared_malloc();
@@ -347,26 +496,54 @@ LPMAL API SHRCREATE(void)
     return m;
 }
 
+/**
+ * @brief COMPOBJ.107, the counterpart of SHRCREATE. It does nothing: the users'
+ * releases are what counts.
+ * @param m the allocator, not used
+ */
 void API SHRDESTROY(LPMAL m)
 {
     (void)m;
 }
 
+/**
+ * @brief COMPOBJ.29, AddRef on the shared allocator, for 32-bit programs.
+ * @param m the allocator
+ * @return the new count
+ */
 DWORD API SHRADDREF(LPMAL m)
 {
     return m->v->AddRef(m);
 }
 
+/**
+ * @brief COMPOBJ.119, Release on the shared allocator, for 32-bit programs.
+ * @param m the allocator
+ * @return the new count
+ */
 DWORD API SHRRELEASE(LPMAL m)
 {
     return m->v->Release(m);
 }
 
+/**
+ * @brief COMPOBJ.137, Alloc on the shared allocator, for 32-bit programs.
+ * @param m the allocator
+ * @param cb the bytes wanted
+ * @return the block's linear address, 0 when there is no memory
+ */
 DWORD API SHRALLOC(LPMAL m, DWORD cb)
 {
     return to_linear(m->v->Alloc(m, cb));
 }
 
+/**
+ * @brief COMPOBJ.153, Realloc on the shared allocator, for 32-bit programs.
+ * @param m the allocator
+ * @param at the block's linear address, SHR_NULL for none
+ * @param cb the bytes wanted, 0 to free it
+ * @return the block's linear address now, 0 when it cannot be done
+ */
 DWORD API SHRREALLOC(LPMAL m, DWORD at, DWORD cb)
 {
     void FAR *p = at == SHR_NULL ? NULL : from_linear(m, at);
@@ -375,18 +552,36 @@ DWORD API SHRREALLOC(LPMAL m, DWORD at, DWORD cb)
     return to_linear(m->v->Realloc(m, p, cb));
 }
 
+/**
+ * @brief COMPOBJ.157, Free on the shared allocator, for 32-bit programs.
+ * @param m the allocator
+ * @param at the block's linear address, SHR_NULL for none
+ */
 void API SHRFREE(LPMAL m, DWORD at)
 {
     if (at != SHR_NULL)
         m->v->Free(m, from_linear(m, at));
 }
 
+/**
+ * @brief COMPOBJ.98, GetSize on the shared allocator, for 32-bit programs.
+ * @param m the allocator
+ * @param at the block's linear address, SHR_NULL for none
+ * @return the block's bytes, 0 for an address that is not the allocator's,
+ *         FFFFFFFFh for SHR_NULL
+ */
 DWORD API SHRGETSIZE(LPMAL m, DWORD at)
 {
     void FAR *p = at == SHR_NULL ? NULL : from_linear(m, at);
     return !p && at != SHR_NULL ? 0 : m->v->GetSize(m, p);
 }
 
+/**
+ * @brief COMPOBJ.163, DidAlloc on the shared allocator, for 32-bit programs.
+ * @param m the allocator
+ * @param at the block's linear address, SHR_NULL for none
+ * @return 1 when it is the allocator's, 0 when not, -1 for SHR_NULL
+ */
 int API SHRDIDALLOC(LPMAL m, DWORD at)
 {
     void FAR *p = at == SHR_NULL ? NULL : from_linear(m, at);
@@ -396,7 +591,14 @@ int API SHRDIDALLOC(LPMAL m, DWORD at)
 /* ---- blocks for the packets between tasks: a global block each, its handle
    before it ---- */
 
-/** @brief COMPOBJ.167. */
+/**
+ * @brief COMPOBJ.167, allocates a packet that is to go to another task: a
+ * shared, fixed global block of its own, cleared. The word before it is its
+ * handle.
+ * @param cb the packet's bytes
+ * @return the packet, or NULL when there is no memory or cb is more than one
+ *         segment holds
+ */
 void FAR *API LRPC_SHAREDMEMALLOC(DWORD cb)
 {
     HGLOBAL h = cb > 0xFFF0L ? 0 : GlobalAlloc(GMEM_DDESHARE | GHND, cb + 2);
@@ -409,7 +611,10 @@ void FAR *API LRPC_SHAREDMEMALLOC(DWORD cb)
     return p + 1;
 }
 
-/** @brief COMPOBJ.170. */
+/**
+ * @brief COMPOBJ.170, frees a packet, whichever task made it.
+ * @param p the packet, may be NULL
+ */
 void API LRPC_SHAREDMEMFREE(void FAR *p)
 {
     HGLOBAL h;
@@ -421,7 +626,13 @@ void API LRPC_SHAREDMEMFREE(void FAR *p)
     GlobalFree(h);
 }
 
-/** @brief COMPOBJ.116. @return NULL if it cannot be; the block is then as it was */
+/**
+ * @brief COMPOBJ.116, makes a packet larger or smaller. What is new in it is 0.
+ * @param p the packet
+ * @param cb the bytes it is to have
+ * @return the packet's address now, or NULL when it cannot be done: then the
+ *         old one is as it was
+ */
 void FAR *API LRPC_SHAREDMEMREALLOC(void FAR *p, DWORD cb)
 {
     HGLOBAL h, to;

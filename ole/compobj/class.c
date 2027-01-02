@@ -26,6 +26,11 @@ static COHEAD FAR *heads;               /* in shared memory */
 
 /* ---- a task's map of class objects ---- */
 
+/**
+ * @brief Makes an empty map from classes to their class objects, in the running
+ * task's memory.
+ * @return the map, or NULL when there is no memory
+ */
 static LPMAP map_new(void)
 {
     LPMAP m = COMEMALLOC(sizeof(MAP), CTX_TASK, NULL);
@@ -33,6 +38,12 @@ static LPMAP map_new(void)
              : NULL;
 }
 
+/**
+ * @brief Looks for a class's object in a map.
+ * @param m the map, may be NULL
+ * @param clsid the class
+ * @return the class object, not counted for the caller, or NULL
+ */
 static LPUNK map_get(LPMAP m, RGUID clsid)
 {
     LPUNK p = NULL;
@@ -41,7 +52,14 @@ static LPUNK map_get(LPMAP m, RGUID clsid)
     return p;
 }
 
-/** @brief Puts an object in a map, counted, the one before released. */
+/**
+ * @brief Puts a class's object into a map and counts it. The one that was there
+ * is released.
+ * @param pm the map; it is made when it is NULL
+ * @param clsid the class
+ * @param p the class object
+ * @return TRUE, or FALSE when there is no memory
+ */
 static BOOL map_put(LPMAP FAR *pm, RGUID clsid, LPUNK p)
 {
     LPUNK was;
@@ -60,6 +78,11 @@ static BOOL map_put(LPMAP FAR *pm, RGUID clsid, LPUNK p)
     return TRUE;
 }
 
+/**
+ * @brief Takes a class's object out of a map and releases it.
+ * @param m the map, may be NULL
+ * @param clsid the class
+ */
 static void map_drop(LPMAP m, RGUID clsid)
 {
     LPUNK p = map_get(m, clsid);
@@ -71,6 +94,13 @@ static void map_drop(LPMAP m, RGUID clsid)
 
 /* ---- those registered ---- */
 
+/**
+ * @brief Finds what heads the list of a class's registered class objects, in
+ * shared memory.
+ * @param clsid the class
+ * @param make TRUE to make a head when there is none
+ * @return the head, or NULL when there is none or no memory
+ */
 static COHEAD FAR *head_of(RGUID clsid, BOOL make)
 {
     COHEAD FAR *h;
@@ -89,15 +119,22 @@ static COHEAD FAR *head_of(RGUID clsid, BOOL make)
     return h;
 }
 
-/** @brief Tells a node's window, if it has one. */
+/**
+ * @brief Tells the window that is registered with a class object that it has
+ * been taken or revoked.
+ * @param n the class object's node
+ */
 static void tell(LPCONODE n)
 {
     if (n->notify && IsWindow((HWND)LOWORD(n->notify)))
         SendMessage((HWND)LOWORD(n->notify), NOTIFY_MSG, 0, 0);
 }
 
-/** @brief Takes a node out of its list, and its class's head when it was the
- *         last. */
+/**
+ * @brief Takes a registered class object out of its class's list and frees its
+ * node, and the list's head with the last one. The object is not released.
+ * @param n the node
+ */
 static void node_free(LPCONODE n)
 {
     COHEAD FAR *h = n->head, FAR * FAR *ph;
@@ -118,6 +155,17 @@ static void node_free(LPCONODE n)
     COMEMFREE(h, CTX_SHARED);
 }
 
+/**
+ * @brief Adds a class object of the running task's to those registered. It is
+ * not counted here.
+ * @param clsid the class
+ * @param obj the class object
+ * @param oid its number for other tasks, 0 when it is for its own task only
+ * @param ctx the contexts it is for, CLSCTX_
+ * @param flags how often it can be had, REGCLS_
+ * @param is16 FALSE for a 32-bit program's, which is never called from here
+ * @return the node, or NULL when there is no memory
+ */
 static LPCONODE node_new(RGUID clsid, LPUNK obj, DWORD oid, DWORD ctx, DWORD flags, WORD is16)
 {
     COHEAD FAR *h = head_of(clsid, TRUE);
@@ -141,7 +189,12 @@ static LPCONODE node_new(RGUID clsid, LPUNK obj, DWORD oid, DWORD ctx, DWORD fla
     return n;
 }
 
-/** @brief Whether this task registered an object for its own use. */
+/**
+ * @brief Has the running task registered an object for its own use?
+ * @param clsid the class
+ * @param obj the class object
+ * @return TRUE when it has
+ */
 static BOOL registered_here(RGUID clsid, LPUNK obj)
 {
     COHEAD FAR *h = head_of(clsid, FALSE);
@@ -152,7 +205,17 @@ static BOOL registered_here(RGUID clsid, LPUNK obj)
     return FALSE;
 }
 
-/** @brief COMPOBJ.5. @param reg receives what COREVOKECLASSOBJECT takes */
+/**
+ * @brief COMPOBJ.5, CoRegisterClassObject: makes a class object known to its
+ * own task, to others, or both.
+ * @param clsid the class
+ * @param obj the class object, which is counted
+ * @param ctx who it is for: CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER or both
+ * @param flags REGCLS_SINGLEUSE, REGCLS_MULTIPLEUSE or REGCLS_MULTI_SEPARATE
+ * @param reg receives the number CoRevokeClassObject takes, 0 after an error
+ * @return S_OK, CO_E_OBJISREG when the object is registered already,
+ *         E_OUTOFMEMORY, or E_INVALIDARG
+ */
 HRES API COREGISTERCLASSOBJECT(RGUID clsid, LPUNK obj, DWORD ctx, DWORD flags, DWORD FAR *reg)
 {
     LPETASK t;
@@ -190,7 +253,13 @@ HRES API COREGISTERCLASSOBJECT(RGUID clsid, LPUNK obj, DWORD ctx, DWORD flags, D
     return E_OUTOFMEMORY;
 }
 
-/** @brief COMPOBJ.6. */
+/**
+ * @brief COMPOBJ.6, CoRevokeClassObject: a class object cannot be had any more,
+ * and is released.
+ * @param reg the number CoRegisterClassObject gave
+ * @return S_OK, E_UNEXPECTED when another one has been registered over it for
+ *         its own task, or E_INVALIDARG for 0
+ */
 HRES API COREVOKECLASSOBJECT(DWORD reg)
 {
     LPCONODE n = (LPCONODE)reg;
@@ -219,7 +288,11 @@ HRES API COREVOKECLASSOBJECT(DWORD reg)
     return r;
 }
 
-/** @brief A task ended without revoking its class objects: they are gone. */
+/**
+ * @brief Takes out the class objects of a task that ended without revoking
+ * them. They are not released, as their memory is gone.
+ * @param task the task
+ */
 void classes_forget_task(HTASK task)
 {
     COHEAD FAR *h, FAR *hn;
@@ -234,7 +307,17 @@ void classes_forget_task(HTASK task)
     }
 }
 
-/** @brief COMPOBJ.159: a 32-bit server's class object (OLE2THK.DLL). */
+/**
+ * @brief COMPOBJ.159, registers a 32-bit server's class object, for
+ * OLE2THK.DLL.
+ * @param oid the object's number for other tasks
+ * @param obj the class object, never called from here
+ * @param ctx the contexts it is for
+ * @param reg receives the number DeleteCoInfo takes, 0 after an error
+ * @param flags how often it can be had, REGCLS_
+ * @param clsid the class
+ * @return TRUE, or FALSE when there is no memory
+ */
 BOOL API ADDCOINFO(DWORD oid, LPUNK obj, DWORD ctx, DWORD FAR *reg, DWORD flags, RGUID clsid)
 {
     LPCONODE n = node_new(clsid, obj, oid, ctx, flags, FALSE);
@@ -242,8 +325,16 @@ BOOL API ADDCOINFO(DWORD oid, LPUNK obj, DWORD ctx, DWORD FAR *reg, DWORD flags,
     return n != NULL;
 }
 
-/** @brief COMPOBJ.165: takes it out again. @param clsid and the rest receive what
- *         it was, each may be NULL */
+/**
+ * @brief COMPOBJ.165, takes out what AddCoInfo has registered, for OLE2THK.DLL.
+ * The object is not released.
+ * @param reg the number AddCoInfo gave
+ * @param clsid receives the class, may be NULL
+ * @param oid receives the object's number, may be NULL
+ * @param obj receives the class object, may be NULL
+ * @param ctx receives the contexts, may be NULL
+ * @return S_OK, or E_INVALIDARG for a bad number
+ */
 HRES API DELETECOINFO(DWORD reg, GUID FAR *clsid, DWORD FAR *oid, LPUNK FAR *obj, DWORD FAR *ctx)
 {
     LPCONODE n = (LPCONODE)reg;
@@ -261,7 +352,12 @@ HRES API DELETECOINFO(DWORD reg, GUID FAR *clsid, DWORD FAR *oid, LPUNK FAR *obj
     return S_OK;
 }
 
-/** @brief COMPOBJ.99. */
+/**
+ * @brief COMPOBJ.99, is this object registered for a class, by any task?
+ * @param clsid the class
+ * @param obj the class object
+ * @return TRUE when it is
+ */
 BOOL API MYREMISFACTORYREGISTERED(RGUID clsid, LPUNK obj)
 {
     COHEAD FAR *h = head_of(clsid, FALSE);
@@ -272,9 +368,21 @@ BOOL API MYREMISFACTORYREGISTERED(RGUID clsid, LPUNK obj)
     return FALSE;
 }
 
-/** @brief COMPOBJ.87: this task's class object for others. Each of the addresses
- *         may be NULL. @param used TRUE for one that was taken already, too
- *  @return S_FALSE if there is none */
+/**
+ * @brief COMPOBJ.87, the running task's class object that is registered for
+ * other tasks, with what is known of it.
+ * @param clsid the class
+ * @param flags receives REGCLS_, may be NULL
+ * @param factory receives the object's IClassFactory, counted for the caller;
+ *         NULL when it is not wanted
+ * @param notify receives the place of the window that is told when it is taken
+ *         or revoked, may be NULL
+ * @param avail receives the place that says whether it can still be had, may be
+ *         NULL
+ * @param used TRUE to get one that has been taken already, too
+ * @return S_OK, S_FALSE when there is none, E_NOINTERFACE for a 32-bit one, or
+ *         QueryInterface's error
+ */
 HRES API REMGETINFOFORCID(RGUID clsid, DWORD FAR *flags, LPUNK FAR *factory, DWORD FAR * FAR *notify,
                           DWORD FAR * FAR *avail, BOOL used)
 {
@@ -299,14 +407,31 @@ HRES API REMGETINFOFORCID(RGUID clsid, DWORD FAR *flags, LPUNK FAR *factory, DWO
     return n->obj->v->QueryInterface(n->obj, &IID_ICLASSFACTORY, (void FAR * FAR *)factory);
 }
 
+/**
+ * @brief COMPOBJ.156, RemGetInfoForCid under the name OLE2THK.DLL calls it by.
+ * @param clsid the class
+ * @param flags receives REGCLS_, may be NULL
+ * @param factory receives the object's IClassFactory, or NULL when it is not
+ *         wanted
+ * @param notify receives the place of the window that is told, may be NULL
+ * @param avail receives the place that says whether it can be had, may be NULL
+ * @param used TRUE to get one that has been taken, too
+ * @return as RemGetInfoForCid
+ */
 HRES API MYREMGETINFOFORCID(RGUID clsid, DWORD FAR *flags, LPUNK FAR *factory, DWORD FAR * FAR *notify,
                             DWORD FAR * FAR *avail, BOOL used)
 {
     return REMGETINFOFORCID(clsid, flags, factory, notify, avail, used);
 }
 
-/** @brief COMPOBJ.169: another task's class object that can still be had.
- *  @param take TRUE to take it: one for a single use is then no other's */
+/**
+ * @brief COMPOBJ.169, looks for another task's class object that can still be
+ * had.
+ * @param clsid the class
+ * @param take TRUE to take it: one for a single use is then nobody else's
+ * @param oid receives the object's number
+ * @return S_OK, or CO_E_OBJNOTREG when there is none
+ */
 HRES API MYREMLOOKUPFACTORY(RGUID clsid, BOOL take, DWORD FAR *oid)
 {
     COHEAD FAR *h = head_of(clsid, FALSE);
@@ -326,6 +451,13 @@ HRES API MYREMLOOKUPFACTORY(RGUID clsid, BOOL take, DWORD FAR *oid)
 
 /* ---- the libraries a task has loaded ---- */
 
+/**
+ * @brief Looks for a library among those the task has loaded through
+ * CoLoadLibrary.
+ * @param t the task's record
+ * @param h the library's instance, or 0 for a free place
+ * @return its place in the list, or NULL
+ */
 static LIBENT FAR *lib_slot(LPETASK t, HINSTANCE h)
 {
     WORD i;
@@ -335,7 +467,12 @@ static LIBENT FAR *lib_slot(LPETASK t, HINSTANCE h)
     return NULL;
 }
 
-/** @brief A free slot, the table made or made longer for it. */
+/**
+ * @brief A free place in the task's list of libraries, which is made, or made
+ * longer, for it.
+ * @param t the task's record
+ * @return the place, cleared, or NULL when there is no memory
+ */
 static LIBENT FAR *lib_new(LPETASK t)
 {
     LIBENT FAR *e = lib_slot(t, 0), FAR *more;
@@ -360,9 +497,14 @@ static LIBENT FAR *lib_new(LPETASK t)
     return &more[n];
 }
 
-/** @brief COMPOBJ.10. However often a task loads a library, KERNEL counts one.
- *  @param autofree TRUE if COFREEUNUSEDLIBRARIES may free it
- *  @return its instance, or LoadLibrary's error (below 32) */
+/**
+ * @brief COMPOBJ.10, CoLoadLibrary: loads a library for the running task.
+ * However often the task loads it, KERNEL counts one.
+ * @param name the library's file
+ * @param autofree TRUE when CoFreeUnusedLibraries may free it
+ * @return its instance, LoadLibrary's error (below 32), or 0 before
+ *         CoInitialize or without memory
+ */
 HINSTANCE API COLOADLIBRARY(LPSTR name, BOOL autofree)
 {
     LPETASK t = task_rec();
@@ -395,6 +537,10 @@ HINSTANCE API COLOADLIBRARY(LPSTR name, BOOL autofree)
     return h;
 }
 
+/**
+ * @brief Takes a library out of the task's list and frees it.
+ * @param e its place in the list
+ */
 static void lib_drop(LIBENT FAR *e)
 {
     HINSTANCE h = e->h;
@@ -402,7 +548,11 @@ static void lib_drop(LIBENT FAR *e)
     FreeLibrary(h);
 }
 
-/** @brief COMPOBJ.11. */
+/**
+ * @brief COMPOBJ.11, CoFreeLibrary: the counterpart of CoLoadLibrary. The last
+ * one frees the library.
+ * @param h the library's instance; one the task has not loaded is left alone
+ */
 void API COFREELIBRARY(HINSTANCE h)
 {
     LPETASK t = task_rec();
@@ -411,7 +561,10 @@ void API COFREELIBRARY(HINSTANCE h)
         lib_drop(e);
 }
 
-/** @brief COMPOBJ.12. */
+/**
+ * @brief COMPOBJ.12, CoFreeAllLibraries: frees all libraries the running task
+ * has loaded through CoLoadLibrary.
+ */
 void API COFREEALLLIBRARIES(void)
 {
     LPETASK t = task_rec();
@@ -427,8 +580,12 @@ void API COFREEALLLIBRARIES(void)
     COMEMFREE(l, CTX_TASK);
 }
 
-/** @brief Releases the class objects a task has from libraries. @param all TRUE
- *         for those it registered too: it ends */
+/**
+ * @brief Releases the class objects the task has got from libraries.
+ * @param t the task's record
+ * @param all TRUE when the task ends: those it has registered itself are
+ *         released, too, and the maps freed
+ */
 void classes_flush(LPETASK t, BOOL all)
 {
     LPMAP FAR *pm = &t->handlers, m;
@@ -456,8 +613,12 @@ void classes_flush(LPETASK t, BOOL all)
     }
 }
 
-/** @brief COMPOBJ.17: libraries that say they have nothing left go; not with
- *         WIN.INI's [windows] AllowOptimalDllUnload=0, until the task ends. */
+/**
+ * @brief COMPOBJ.17, CoFreeUnusedLibraries: asks the libraries that were loaded
+ * with autofree whether they can go (DllCanUnloadNow), and frees those that
+ * can. With AllowOptimalDllUnload=0 in WIN.INI's [windows] they are asked, but
+ * stay until the task ends.
+ */
 void API COFREEUNUSEDLIBRARIES(void)
 {
     static int allow = -1;
@@ -480,6 +641,11 @@ void API COFREEUNUSEDLIBRARIES(void)
 
 /* ---- getting a class object ---- */
 
+/**
+ * @brief A file's name without its path.
+ * @param path the path
+ * @return the name, in path
+ */
 static LPSTR base_name(LPSTR path)
 {
     LPSTR p, last = path;
@@ -489,7 +655,12 @@ static LPSTR base_name(LPSTR path)
     return last;
 }
 
-/** @brief A library's error as a result. */
+/**
+ * @brief Changes LoadLibrary's error into a result.
+ * @param h what LoadLibrary returned, below 32
+ * @return E_OUTOFMEMORY, CO_E_DLLNOTFOUND, CO_E_WRONGOSFORAPP, or
+ *         CO_E_ERRORINDLL
+ */
 static HRES load_error(HINSTANCE h)
 {
     switch ((WORD)h) {
@@ -508,7 +679,18 @@ static HRES load_error(HINSTANCE h)
     return CO_E_ERRORINDLL;
 }
 
-/** @brief A library's class object, kept in the map until the library is free. */
+/**
+ * @brief Loads a class's library and gets the class object from it. A library
+ * that is not in its folder is looked for again by its name alone.
+ * @param path the library's file
+ * @param pm the task's map, which keeps the class object until the library is
+ *         free
+ * @param clsid the class
+ * @param iid the interface wanted
+ * @param pp receives the class object, counted for the caller
+ * @return S_OK, load_error's result, CO_E_ERRORINDLL without DllGetClassObject,
+ *         or that function's error
+ */
 static HRES from_library(LPSTR path, LPMAP FAR *pm, RGUID clsid, RGUID iid, void FAR * FAR *pp)
 {
     HINSTANCE h = COLOADLIBRARY(path, TRUE);
@@ -540,7 +722,15 @@ static HRES from_library(LPSTR path, LPMAP FAR *pm, RGUID clsid, RGUID iid, void
     return S_OK;
 }
 
-/** @brief The library of a class, by its 16-bit key or its 32-bit one. */
+/**
+ * @brief Looks up which library has a class. Where the 32-bit key names OLE's
+ * own libraries, the 16-bit ones of other names are meant.
+ * @param clsid the class
+ * @param key the 16-bit key, InprocServer or InprocHandler
+ * @param key32 the 32-bit one, looked at when the other is not there
+ * @param path receives the library's file, PATH_MAX bytes
+ * @return S_OK, or the database's error
+ */
 static HRES library_of(RGUID clsid, LPCSTR key, LPCSTR key32, LPSTR path)
 {
     LPSTR base;
@@ -559,6 +749,16 @@ static HRES library_of(RGUID clsid, LPCSTR key, LPCSTR key32, LPSTR path)
     return S_OK;
 }
 
+/**
+ * @brief Gets a class object that runs in the caller's own task: one it has
+ * already, else one from the class's library.
+ * @param t the running task's record
+ * @param clsid the class
+ * @param handler TRUE for the class's handler, FALSE for its server
+ * @param iid the interface wanted
+ * @param pp receives the class object, counted for the caller
+ * @return S_OK, or REGDB_E_CLASSNOTREG or another error
+ */
 static HRES get_inproc(LPETASK t, RGUID clsid, BOOL handler, RGUID iid, void FAR * FAR *pp)
 {
     char path[PATH_MAX];
@@ -580,7 +780,13 @@ static HRES get_inproc(LPETASK t, RGUID clsid, BOOL handler, RGUID iid, void FAR
     return r == S_OK ? from_library(path, pm, clsid, iid, pp) : r;
 }
 
-/** @brief Starts a class's server. */
+/**
+ * @brief Starts a class's server program with -Embedding. A program that is not
+ * in its folder is tried again by its name alone.
+ * @param clsid the class
+ * @return S_OK when it has been started, CO_E_APPNOTFOUND, CO_E_WRONGOSFORAPP,
+ *         E_OUTOFMEMORY, CO_E_APPDIDNTREG, or the database's error
+ */
 static HRES start_server(RGUID clsid)
 {
     char cmd[COMMAND_MAX + 16], FAR *p = cmd, FAR *prog;
@@ -611,6 +817,15 @@ static HRES start_server(RGUID clsid)
     return e == 0 || e == 8 ? E_OUTOFMEMORY : e >= 10 && e <= 13 ? CO_E_WRONGOSFORAPP : CO_E_APPDIDNTREG;
 }
 
+/**
+ * @brief Gets a class object from another task. Its program is started when
+ * there is none, and gets some time to register it.
+ * @param clsid the class
+ * @param iid the interface wanted
+ * @param pp receives a proxy for the class object, counted for the caller
+ * @return S_OK, CO_E_APPDIDNTREG when the program does not register it, or
+ *         another error
+ */
 static HRES get_local(RGUID clsid, RGUID iid, void FAR * FAR *pp)
 {
     DWORD oid;
@@ -629,7 +844,18 @@ static HRES get_local(RGUID clsid, RGUID iid, void FAR * FAR *pp)
     return rem_connect(oid, iid, pp);
 }
 
-/** @brief COMPOBJ.7. */
+/**
+ * @brief COMPOBJ.7, CoGetClassObject: a class's object, from the nearest place
+ * the caller allows: a server library, a handler library, then a server
+ * program. A class that is treated as another is looked for as that one.
+ * @param want the class
+ * @param ctx where it may come from, CLSCTX_
+ * @param reserved NULL
+ * @param iid the interface wanted, IClassFactory most of the time
+ * @param pp receives the class object, counted for the caller, or NULL
+ * @return S_OK, E_INVALIDARG, CO_E_CANTDETERMINECLASS for GUID_NULL, or the
+ *         error of the last place that was tried
+ */
 HRES API COGETCLASSOBJECT(RGUID want, DWORD ctx, void FAR *reserved, RGUID iid, void FAR * FAR *pp)
 {
     LPETASK t = task_rec();
@@ -661,7 +887,17 @@ HRES API COGETCLASSOBJECT(RGUID want, DWORD ctx, void FAR *reserved, RGUID iid, 
     return r;
 }
 
-/** @brief COMPOBJ.13. */
+/**
+ * @brief COMPOBJ.13, CoCreateInstance: a new object of a class: gets the class
+ * object, has it make one, and releases it again.
+ * @param clsid the class
+ * @param outer the object it is to be a part of, or NULL
+ * @param ctx where the class object may come from, CLSCTX_
+ * @param iid the interface wanted; IUnknown when there is an outer
+ * @param pp receives the object, counted for the caller, or NULL
+ * @return S_OK, E_INVALIDARG, CLASS_E_NOAGGREGATION for another interface with
+ *         an outer, or the error of CoGetClassObject or CreateInstance
+ */
 HRES API COCREATEINSTANCE(RGUID clsid, LPUNK outer, DWORD ctx, RGUID iid, void FAR * FAR *pp)
 {
     FACTORY FAR *f;

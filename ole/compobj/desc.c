@@ -91,6 +91,11 @@ static const BYTE FAR of_format[] = { 0x24, C_DEVICE, 0x25, 0x05, 0x26, 0 };
 static const BYTE FAR of_statdata[] = { 0x24, C_DEVICE, 0x25, 0x05, 0x26, 0x08, C_IFACE, 0x0B, 0x08, 0 };
 static const BYTE FAR of_frameinfo[] = { C_UINT, C_BOOL, 0x12, 0x30, C_UINT, 0 };
 
+/**
+ * @brief The list of codes a structure is made of.
+ * @param code the structure's code, C_POINT for example
+ * @return the list, ending with 0, or NULL when the code is a simple thing
+ */
 static const BYTE FAR *parts(WORD code)
 {
     switch (code) {
@@ -125,7 +130,13 @@ typedef struct WALK {
 #define AT(w, i)        ((w)->p->data + (i))
 #define DW(x)           (*(DWORD FAR *)(x))
 
-/** @brief The packet has room for so many bytes. */
+/**
+ * @brief Makes sure that the packet is long enough. What is new in it is 0. The
+ * packet may be somewhere else afterwards: w->p is brought up to date.
+ * @param w the walk
+ * @param upto the bytes the packet's data must have
+ * @return TRUE, or FALSE when there is no memory or it would be more than 60 KB
+ */
 static BOOL reserve(WALK FAR *w, DWORD upto)
 {
     DWORD was;
@@ -141,12 +152,26 @@ static BOOL reserve(WALK FAR *w, DWORD upto)
     return TRUE;
 }
 
-/** @brief A place and a length, in the packet: do they lie in it? */
+/**
+ * @brief Checks a place and a length that the other task has written into the
+ * packet.
+ * @param w the walk
+ * @param off the place in the packet's data
+ * @param n the bytes there
+ * @return TRUE when all of them lie in the packet
+ */
 static BOOL within(WALK FAR *w, DWORD off, DWORD n)
 {
     return off <= w->p->len && n <= w->p->len - off;
 }
 
+/**
+ * @brief The identifier of the interface that the byte behind C_IFACE names.
+ * @param w the walk; its iid is meant by index 1, as given by an earlier
+ *         argument
+ * @param index the byte
+ * @param g receives the identifier
+ */
 static void iid_of(WALK FAR *w, BYTE index, GUID FAR *g)
 {
     if (index == 1 && w->iid) {
@@ -159,6 +184,11 @@ static void iid_of(WALK FAR *w, BYTE index, GUID FAR *g)
     g->d4[7] = 0x46;
 }
 
+/**
+ * @brief Sets the position of a stream.
+ * @param s the stream
+ * @param at the position, from its start
+ */
 static void stream_to(LPSTM s, DWORD at)
 {
     ((HRES (CALLEE *)(LPSTM, DWORD, DWORD, DWORD, DWORD FAR *))((FARPROC FAR *)s->v)[5])(s, at, 0, 0, NULL);
@@ -166,7 +196,15 @@ static void stream_to(LPSTM s, DWORD at)
 
 /* ---- what lies behind: bytes, texts, interfaces ---- */
 
-/** @brief Bytes put behind; the place and length go to slot. */
+/**
+ * @brief Copies bytes into the packet behind all fixed places, and writes into
+ * the fixed place where they are and how many.
+ * @param w the walk; its out goes on
+ * @param slot the fixed place, 8 bytes
+ * @param from the bytes, or NULL for none: then the place has two zeros
+ * @param n how many
+ * @return TRUE, or FALSE when they do not fit
+ */
 static BOOL put_bytes(WALK FAR *w, WORD slot, const void FAR *from, DWORD n)
 {
     if (!from) {
@@ -183,7 +221,14 @@ static BOOL put_bytes(WALK FAR *w, WORD slot, const void FAR *from, DWORD n)
     return TRUE;
 }
 
-/** @brief Where slot's bytes are, NULL if nowhere. @param ok FALSE if not in the packet */
+/**
+ * @brief Finds the bytes a fixed place tells of.
+ * @param w the walk
+ * @param slot the fixed place
+ * @param n receives how many there are
+ * @param ok set to FALSE when they are not in the packet; else left as it is
+ * @return the bytes, in the packet, or NULL when there are none
+ */
 static BYTE FAR *behind(WALK FAR *w, WORD slot, DWORD FAR *n, BOOL FAR *ok)
 {
     DWORD off = DW(AT(w, slot));
@@ -196,7 +241,16 @@ static BYTE FAR *behind(WALK FAR *w, WORD slot, DWORD FAR *n, BOOL FAR *ok)
     return NULL;
 }
 
-/** @brief Slot's bytes in memory of the task's. */
+/**
+ * @brief Copies the bytes a fixed place tells of into new memory of the running
+ * task's.
+ * @param w the walk
+ * @param slot the fixed place
+ * @param text TRUE when they must end with a NUL
+ * @param pp receives the copy, which the caller frees, or NULL when there are
+ *         no bytes
+ * @return TRUE, or FALSE when the packet is wrong or there is no memory
+ */
 static BOOL copy_of(WALK FAR *w, WORD slot, BOOL text, void FAR * FAR *pp)
 {
     DWORD n;
@@ -214,6 +268,14 @@ static BOOL copy_of(WALK FAR *w, WORD slot, BOOL text, void FAR * FAR *pp)
     return TRUE;
 }
 
+/**
+ * @brief Marshals an interface into the packet behind all fixed places.
+ * @param w the walk; its out goes on
+ * @param slot the fixed place that tells where
+ * @param iid the interface's identifier
+ * @param u the interface, or NULL
+ * @return TRUE, or FALSE when it cannot be marshalled
+ */
 static BOOL put_iface(WALK FAR *w, WORD slot, RGUID iid, LPUNK u)
 {
     WORD from = w->out;
@@ -235,6 +297,15 @@ static BOOL put_iface(WALK FAR *w, WORD slot, RGUID iid, LPUNK u)
     return TRUE;
 }
 
+/**
+ * @brief Gets an interface out of the packet.
+ * @param w the walk
+ * @param slot the fixed place that tells where it is
+ * @param iid the interface's identifier
+ * @param pp receives the interface, counted for the caller, or NULL when there
+ *         is none
+ * @return TRUE, or FALSE when the packet is wrong or it cannot be unmarshalled
+ */
 static BOOL get_iface(WALK FAR *w, WORD slot, RGUID iid, void FAR * FAR *pp)
 {
     DWORD off = DW(AT(w, slot)), n = DW(AT(w, slot) + 4);
@@ -247,7 +318,11 @@ static BOOL get_iface(WALK FAR *w, WORD slot, RGUID iid, void FAR * FAR *pp)
     return COUNMARSHALINTERFACE(w->s, iid, pp) == S_OK;
 }
 
-/** @brief A handle that two tasks use belongs to neither alone. */
+/**
+ * @brief Makes a global block one that several tasks can use, so that it does
+ * not go with the task that made it.
+ * @param h the block's handle, may be 0
+ */
 static void share(HGLOBAL h)
 {
     if (h)
@@ -259,7 +334,18 @@ static void share(HGLOBAL h)
 static BOOL put_parts(WALK FAR *w, WORD at, const BYTE FAR *c, const BYTE FAR *m, BOOL done);
 static BOOL get_parts(WALK FAR *w, WORD at, const BYTE FAR *c, BYTE FAR *m, BOOL own);
 
-/** @brief STGMEDIUM: what it holds goes by its first word. */
+/**
+ * @brief Puts a STGMEDIUM into the packet. What it holds goes by its first
+ * word: a handle, a file's name, a stream or a storage; then the interface that
+ * is to release it.
+ * @param w the walk
+ * @param at its fixed place in the packet
+ * @param m the STGMEDIUM
+ * @param done TRUE when it came from the method: its name and interfaces are
+ *         given up then
+ * @return TRUE, or FALSE for a kind that is not known or when something does
+ *         not fit
+ */
 static BOOL put_medium(WALK FAR *w, WORD at, const BYTE FAR *m, BOOL done)
 {
     DWORD kind = DW(m), held = DW(m + 4);
@@ -304,6 +390,15 @@ static BOOL put_medium(WALK FAR *w, WORD at, const BYTE FAR *m, BOOL done)
     return ok;
 }
 
+/**
+ * @brief Gets a STGMEDIUM out of the packet.
+ * @param w the walk
+ * @param at its fixed place in the packet
+ * @param m receives the STGMEDIUM
+ * @param own TRUE to copy a file's name for the caller; FALSE to leave it in
+ *         the packet, for the method
+ * @return TRUE, or FALSE when the packet is wrong
+ */
 static BOOL get_medium(WALK FAR *w, WORD at, BYTE FAR *m, BOOL own)
 {
     DWORD kind = DW(AT(w, at)), n;
@@ -335,9 +430,15 @@ static BOOL get_medium(WALK FAR *w, WORD at, BYTE FAR *m, BOOL own)
 }
 
 /**
- * @brief One thing into the packet.
- * @param index C_IFACE's
- * @param done it came from the method: texts and interfaces in it are given up
+ * @brief Puts one thing into the packet, by its code.
+ * @param w the walk
+ * @param at its fixed place in the packet
+ * @param code what it is
+ * @param index the byte behind C_IFACE, which interface
+ * @param m the thing in memory
+ * @param done TRUE when it came from the method: texts and interfaces in it are
+ *         given up then
+ * @return TRUE, or FALSE when it cannot be done
  */
 static BOOL put(WALK FAR *w, WORD at, WORD code, BYTE index, const BYTE FAR *m, BOOL done)
 {
@@ -383,8 +484,17 @@ static BOOL put(WALK FAR *w, WORD at, WORD code, BYTE index, const BYTE FAR *m, 
     return TRUE;
 }
 
-/** @brief One thing out of the packet. @param own texts are copied, for the caller;
- *         else they are where they lie, for the method */
+/**
+ * @brief Gets one thing out of the packet, by its code.
+ * @param w the walk
+ * @param at its fixed place in the packet
+ * @param code what it is
+ * @param index the byte behind C_IFACE, which interface
+ * @param m receives the thing
+ * @param own TRUE to copy texts into new memory, for the caller; FALSE to leave
+ *         them in the packet, for the method
+ * @return TRUE, or FALSE when the packet is wrong
+ */
 static BOOL get(WALK FAR *w, WORD at, WORD code, BYTE index, BYTE FAR *m, BOOL own)
 {
     const BYTE FAR *c = parts(code);
@@ -418,7 +528,12 @@ static BOOL get(WALK FAR *w, WORD at, WORD code, BYTE index, BYTE FAR *m, BOOL o
     return TRUE;
 }
 
-/** @brief The next code of a struct's list. @return 0 at its end */
+/**
+ * @brief Reads the next code of a structure's list.
+ * @param c the place in the list, which goes on
+ * @param index receives the byte behind C_IFACE, else 0
+ * @return the code without its direction, or 0 at the end
+ */
 static WORD next_part(const BYTE FAR * FAR *c, BYTE FAR *index)
 {
     WORD code;
@@ -432,7 +547,12 @@ static WORD next_part(const BYTE FAR * FAR *c, BYTE FAR *index)
     return code;
 }
 
-/** @brief How many bytes a struct has. */
+/**
+ * @brief Adds up how large a structure is.
+ * @param c its list of codes
+ * @param wire receives its bytes in the packet
+ * @param mem receives its bytes in memory
+ */
 static void sizes(const BYTE FAR *c, WORD FAR *wire, WORD FAR *mem)
 {
     WORD code;
@@ -444,6 +564,16 @@ static void sizes(const BYTE FAR *c, WORD FAR *wire, WORD FAR *mem)
     }
 }
 
+/**
+ * @brief Puts a structure into the packet, part by part.
+ * @param w the walk
+ * @param at its fixed place in the packet
+ * @param c its list of codes
+ * @param m the structure in memory
+ * @param done TRUE when it came from the method: what it owns is given up then
+ * @return TRUE, or FALSE when a part cannot be done; the others are gone
+ *         through all the same
+ */
 static BOOL put_parts(WALK FAR *w, WORD at, const BYTE FAR *c, const BYTE FAR *m, BOOL done)
 {
     WORD code;
@@ -459,6 +589,15 @@ static BOOL put_parts(WALK FAR *w, WORD at, const BYTE FAR *c, const BYTE FAR *m
     return ok;
 }
 
+/**
+ * @brief Gets a structure out of the packet, part by part.
+ * @param w the walk
+ * @param at its fixed place in the packet
+ * @param c its list of codes
+ * @param m receives the structure
+ * @param own TRUE to copy texts for the caller
+ * @return TRUE, or FALSE at the first part that is wrong
+ */
 static BOOL get_parts(WALK FAR *w, WORD at, const BYTE FAR *c, BYTE FAR *m, BOOL own)
 {
     WORD code;
@@ -472,7 +611,11 @@ static BOOL get_parts(WALK FAR *w, WORD at, const BYTE FAR *c, BYTE FAR *m, BOOL
     return TRUE;
 }
 
-/** @brief Interfaces the method was lent are given back. */
+/**
+ * @brief Releases the interfaces in a structure that was lent to the method.
+ * @param code what the structure is; only STGMEDIUM and STATDATA have any
+ * @param m the structure
+ */
 static void give_back(WORD code, const BYTE FAR *m)
 {
     LPUNK u;
@@ -497,14 +640,28 @@ static void give_back(WORD code, const BYTE FAR *m)
 #define SERVER_OUT      2
 #define CALLER_OUT      3
 
-/** @brief Must a thing behind a pointer be made anew for the method? */
+/**
+ * @brief Must the thing an argument points to be built in memory for the
+ * method, or can the method use it where it lies in the packet?
+ * @param code what it is
+ * @return TRUE when it must be built, as it has parts of other sizes in the
+ *         packet
+ */
 static BOOL made_anew(WORD code)
 {
     return parts(code) || code == C_MEDIUM;
 }
 
-/** @brief An argument that is a pointer: 4 bytes say whether it is one, then what is
- *         behind it. */
+/**
+ * @brief Does one of the four ways for an argument that points to one thing. In
+ * the packet, 4 bytes say whether the pointer is one; then follows what it
+ * points to.
+ * @param w the walk; its arg is the argument, and its at goes on
+ * @param how which way: CALLER_IN, SERVER_IN, SERVER_OUT or CALLER_OUT
+ * @param code what it points to
+ * @param way which direction that goes, IN, OUT or both
+ * @return TRUE, or FALSE when it cannot be done
+ */
 static BOOL pointer(WALK FAR *w, int how, WORD code, WORD way)
 {
     BYTE FAR *m = *(BYTE FAR * FAR *)w->arg;
@@ -555,7 +712,14 @@ static BOOL pointer(WALK FAR *w, int how, WORD code, WORD way)
     return FALSE;
 }
 
-/** @brief C_STRUCT: w->count structs, whose list a pointer in the code names. */
+/**
+ * @brief Does one of the four ways for an argument that points to several
+ * structures (C_STRUCT); w->count says how many.
+ * @param w the walk; its arg is the argument, and its at goes on
+ * @param how which way: CALLER_IN, SERVER_IN, SERVER_OUT or CALLER_OUT
+ * @param sub the structures' description: its codes begin at the third byte
+ * @return TRUE, or FALSE when it cannot be done
+ */
 static BOOL structs(WALK FAR *w, int how, const BYTE FAR *sub)
 {
     BYTE FAR *m = *(BYTE FAR * FAR *)w->arg;
@@ -612,7 +776,16 @@ static BOOL structs(WALK FAR *w, int how, const BYTE FAR *sub)
     return FALSE;
 }
 
-/** @brief Goes through the list. */
+/**
+ * @brief Goes through a method's list of arguments in one of the four ways. On
+ * the way back from the method all arguments are gone through also after an
+ * error, as what the method was given must be given up.
+ * @param w the walk, with the list, the arguments and the packet
+ * @param how which way: CALLER_IN the caller's arguments into the packet,
+ *         SERVER_IN out of it for the method, SERVER_OUT the method's results
+ *         into it, CALLER_OUT out of it to the caller
+ * @return TRUE, or FALSE when something could not be done
+ */
 static BOOL walk(WALK FAR *w, int how)
 {
     WORD code, way, n;
@@ -785,15 +958,25 @@ static BOOL walk(WALK FAR *w, int how)
     }
 }
 
+/**
+ * @brief Is a method's description one that can be carried out?
+ * @param d the description
+ * @return TRUE when it has a list, is a method's, and its sizes are in bounds
+ */
 static BOOL good(const DESC FAR *d)
 {
     return d->codes && !(d->flags & F_PASCAL) && (d->flags & F_VTABLE) && d->cbstack <= 128 && d->cbfixed >= 8;
 }
 
 /**
- * @brief COMPOBJ.88: a method of another task's object.
- * @param c the channel
+ * @brief COMPOBJ.88, LrpcCall: calls a method of an object in another task.
+ * Proxies end here: the arguments go into a packet, the call is made, and the
+ * results come back out of it.
+ * @param c the channel to the object
+ * @param d the method's description
  * @param args the arguments on the caller's stack, behind "this"
+ * @return the method's own result, or an RPC_E_ error when the call did not
+ *         come about
  */
 HRES API LRPCCALL(LPCHAN c, const DESC FAR *d, void FAR *args)
 {
@@ -834,8 +1017,15 @@ HRES API LRPCCALL(LPCHAN c, const DESC FAR *d, void FAR *args)
     return r;
 }
 
-/** @brief COMPOBJ.89: the method called, for a stub. @param s the call's packet
- *  @return S_OK when it was; its own result is in the packet */
+/**
+ * @brief COMPOBJ.89, LrpcDispatch: calls the method a packet has come for.
+ * Stubs end here.
+ * @param s the packet, as a stream; the results are in it afterwards
+ * @param d the method's description
+ * @param obj the object, by the interface the method is of
+ * @return S_OK when the method was called, whatever it returned: that is in the
+ *         packet; else RPC_E_SERVER_CANTUNMARSHAL or RPC_E_SERVER_CANTMARSHAL
+ */
 HRES API LRPCDISPATCH(LPSTM s, const DESC FAR *d, LPUNK obj)
 {
     BYTE frame[132];

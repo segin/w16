@@ -36,6 +36,14 @@ OLEGUID(CLSID_STDMARSHAL, 0x17);
 OLEGUID(IID_ISTDMARSHALINFO, 0x18);
 OLEGUID(IID_IEXTERNALCONNECTION, 0x19);
 
+/**
+ * @brief Compares two pieces of memory byte by byte.
+ * @param a the one
+ * @param b the other
+ * @param n how many bytes
+ * @return 0 when they are the same, else -1 or 1 as the first byte that differs
+ *         is less or more in a
+ */
 int mem_cmp(const void FAR *a, const void FAR *b, WORD n)
 {
     const BYTE FAR *p = a, FAR *q = b;
@@ -45,7 +53,12 @@ int mem_cmp(const void FAR *a, const void FAR *b, WORD n)
     return 0;
 }
 
-/** @brief COMPOBJ.18. */
+/**
+ * @brief COMPOBJ.18, IsEqualGUID: compares two identifiers.
+ * @param a the one
+ * @param b the other
+ * @return TRUE when they are the same
+ */
 BOOL API ISEQUALGUID(RGUID a, RGUID b)
 {
     return !mem_cmp(a, b, sizeof(GUID));
@@ -53,6 +66,12 @@ BOOL API ISEQUALGUID(RGUID a, RGUID b)
 
 /* ---- as text: {8-4-4-4-12} ---- */
 
+/**
+ * @brief Writes a byte as two hexadecimal digits, in capitals, without a NUL.
+ * @param s where to
+ * @param b the byte
+ * @return the place behind the digits
+ */
 static LPSTR put_hex(LPSTR s, BYTE b)
 {
     static const char hex[] = "0123456789ABCDEF";
@@ -64,7 +83,15 @@ static LPSTR put_hex(LPSTR s, BYTE b)
 /** The order the sixteen bytes are written in; 16 is a dash. */
 static const BYTE text_order[] = { 3, 2, 1, 0, 16, 5, 4, 16, 7, 6, 16, 8, 9, 16, 10, 11, 12, 13, 14, 15 };
 
-/** @brief COMPOBJ.76. @return GUID_TEXT, 0 if max is less */
+/**
+ * @brief COMPOBJ.76, StringFromGUID2: an identifier as text,
+ * {xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}.
+ * @param g the identifier
+ * @param s receives the text and a NUL
+ * @param max the bytes s has room for
+ * @return GUID_TEXT, the bytes written with the NUL, or 0 when max is less:
+ *         then nothing is written
+ */
 int API STRINGFROMGUID2(RGUID g, LPSTR s, int max)
 {
     WORD i;
@@ -81,6 +108,11 @@ int API STRINGFROMGUID2(RGUID g, LPSTR s, int max)
     return GUID_TEXT;
 }
 
+/**
+ * @brief The value of a hexadecimal digit.
+ * @param c the character, capital or small
+ * @return 0 to 15, or -1 when it is none
+ */
 static int hex_value(char c)
 {
     if (c >= '0' && c <= '9')
@@ -89,7 +121,14 @@ static int hex_value(char c)
     return c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
 }
 
-/** @brief COMPOBJ.81. What follows the closing brace does not matter. */
+/**
+ * @brief COMPOBJ.81, reads an identifier from its text. What follows the
+ * closing brace does not matter.
+ * @param s the text, beginning with {
+ * @param g receives the identifier; can be half written when the text turns out
+ *         to be wrong
+ * @return TRUE when the text was right
+ */
 BOOL API GUIDFROMSTRING(LPCSTR s, GUID FAR *g)
 {
     WORD i;
@@ -112,7 +151,13 @@ BOOL API GUIDFROMSTRING(LPCSTR s, GUID FAR *g)
     return *s == '}';
 }
 
-/** @brief COMPOBJ.19: in the task's memory, the caller frees it. */
+/**
+ * @brief COMPOBJ.19, StringFromCLSID: an identifier's text in new memory.
+ * @param g the identifier
+ * @param pp receives the text, in the running task's memory, which the caller
+ *         frees, or NULL
+ * @return S_OK, E_OUTOFMEMORY, or E_INVALIDARG for a bad pointer
+ */
 HRES API STRINGFROMCLSID(RGUID g, LPSTR FAR *pp)
 {
     LPSTR s;
@@ -129,13 +174,25 @@ HRES API STRINGFROMCLSID(RGUID g, LPSTR FAR *pp)
     return S_OK;
 }
 
-/** @brief COMPOBJ.14. */
+/**
+ * @brief COMPOBJ.14, StringFromIID: the same as StringFromCLSID.
+ * @param g the identifier
+ * @param pp receives the text, which the caller frees, or NULL
+ * @return as StringFromCLSID
+ */
 HRES API STRINGFROMIID(RGUID g, LPSTR FAR *pp)
 {
     return STRINGFROMCLSID(g, pp);
 }
 
-/** @brief COMPOBJ.69. */
+/**
+ * @brief COMPOBJ.69, IIDFromString: reads an interface's identifier from its
+ * text.
+ * @param s the text, or NULL for the identifier of zeros
+ * @param g receives the identifier
+ * @return S_OK, CO_E_IIDSTRING when the text is wrong, or E_INVALIDARG for a
+ *         bad pointer
+ */
 HRES API IIDFROMSTRING(LPCSTR s, GUID FAR *g)
 {
     if (IsBadWritePtr(g, sizeof *g))
@@ -151,18 +208,35 @@ HRES API IIDFROMSTRING(LPCSTR s, GUID FAR *g)
 
 /* ---- checks ---- */
 
+/**
+ * @brief COMPOBJ.21, IsValidPtrIn: may memory be read?
+ * @param p the memory
+ * @param cb how many bytes
+ * @return TRUE when it may
+ */
 BOOL API ISVALIDPTRIN(const void FAR *p, WORD cb)
 {
     return !IsBadReadPtr(p, cb);
 }
 
+/**
+ * @brief COMPOBJ.22, IsValidPtrOut: may memory be written to?
+ * @param p the memory
+ * @param cb how many bytes
+ * @return TRUE when it may
+ */
 BOOL API ISVALIDPTROUT(void FAR *p, WORD cb)
 {
     return !IsBadWritePtr(p, cb);
 }
 
-/** @brief COMPOBJ.23: whether the pointer, its table and the first method are
- *         there. */
+/**
+ * @brief COMPOBJ.23, IsValidInterface: looks whether a pointer leads to an
+ * object: its table of methods and the first method's code are there. It calls
+ * nothing.
+ * @param p the pointer
+ * @return TRUE when it seems to be an interface
+ */
 BOOL API ISVALIDINTERFACE(const void FAR *p)
 {
     FARPROC FAR *table;
@@ -172,6 +246,11 @@ BOOL API ISVALIDINTERFACE(const void FAR *p)
     return !IsBadReadPtr(table, 4) && !IsBadCodePtr(*table) && !IsBadReadPtr((void FAR *)*table, 9);
 }
 
+/**
+ * @brief COMPOBJ.24, IsValidIid: any identifier will do.
+ * @param g the identifier, not used
+ * @return TRUE
+ */
 BOOL API ISVALIDIID(RGUID g)
 {
     (void)g;
@@ -180,24 +259,46 @@ BOOL API ISVALIDIID(RGUID g)
 
 /* ---- results ---- */
 
+/**
+ * @brief COMPOBJ.25, ResultFromScode: a status code as an HRESULT.
+ * @param sc the status code
+ * @return the HRESULT: the same without its propagation count
+ */
 HRES API RESULTFROMSCODE(DWORD sc)
 {
     return sc & SCODE_BITS;
 }
 
+/**
+ * @brief COMPOBJ.26, GetScode: an HRESULT's status code.
+ * @param hr the HRESULT
+ * @return the status code: the same without its propagation count
+ */
 DWORD API GETSCODE(HRES hr)
 {
     return hr & SCODE_BITS;
 }
 
-/** @brief COMPOBJ.68: the count of the results passed on one up, the code the
- *         new one's. */
+/**
+ * @brief COMPOBJ.68, PropagateResult: a result passed on with another code. Its
+ * count of how often that happened goes up by one.
+ * @param was the result that came
+ * @param sc the code that goes on
+ * @return the new result
+ */
 HRES API PROPAGATERESULT(HRES was, DWORD sc)
 {
     return (was + 0x00100000L & 0x7FF00000L) | (sc & SCODE_BITS);
 }
 
-/** @brief COMPOBJ.172: a 16-bit result's Win32 value. */
+/**
+ * @brief COMPOBJ.172, changes one of the common 16-bit errors into the value it
+ * has in Win32, for OLE2THK.DLL.
+ * @param hr the 16-bit result
+ * @param channel not NULL when it goes to another 16-bit task: then nothing is
+ *         changed
+ * @return the Win32 value; other results as they are
+ */
 HRES API TRANSLATE1632HRESULT(HRES hr, LPUNK channel)
 {
     static const DWORD to[] = { 0x80004001L, 0x8007000EL, 0x80070057L, 0x80004002L, 0x80004003L,
@@ -207,7 +308,12 @@ HRES API TRANSLATE1632HRESULT(HRES hr, LPUNK channel)
     return to[(WORD)(hr - 0x80000001L)];
 }
 
-/** @brief COMPOBJ.32 and 33: a result in a stream. */
+/**
+ * @brief COMPOBJ.32, CoMarshalHresult: writes a result into a stream, 4 bytes.
+ * @param s the stream
+ * @param hr the result
+ * @return S_OK, E_INVALIDARG when s is no interface, or the stream's error
+ */
 HRES API COMARSHALHRESULT(LPSTM s, HRES hr)
 {
     DWORD sc = GETSCODE(hr);
@@ -216,6 +322,13 @@ HRES API COMARSHALHRESULT(LPSTM s, HRES hr)
     return s->v->Write(s, &sc, sizeof sc, NULL);
 }
 
+/**
+ * @brief COMPOBJ.33, CoUnmarshalHresult: reads a result from a stream.
+ * @param s the stream
+ * @param hr receives the result that was read
+ * @return S_OK when one was read, whatever it says; E_UNEXPECTED when the
+ *         stream is too short, E_INVALIDARG, or the stream's error
+ */
 HRES API COUNMARSHALHRESULT(LPSTM s, HRES FAR *hr)
 {
     DWORD sc, got = 0;
@@ -229,7 +342,15 @@ HRES API COUNMARSHALHRESULT(LPSTM s, HRES FAR *hr)
     return S_OK;
 }
 
-/** @brief COMPOBJ.75. */
+/**
+ * @brief COMPOBJ.75, FnAssert: what a debug version would say when something is
+ * not as it should be. Here it does nothing.
+ * @param what the condition that failed
+ * @param msg a remark
+ * @param file the source file
+ * @param line its line
+ * @return S_OK
+ */
 HRES API FNASSERT(LPSTR what, LPSTR msg, LPSTR file, WORD line)
 {
     (void)what, (void)msg, (void)file, (void)line;
@@ -246,7 +367,12 @@ typedef struct FTIME { DWORD lo, hi; } FTIME;
 #define EPOCH_HI 0x01A8E79FL
 #define PER_SECOND 10000000L
 
-/** @brief t += a * b */
+/**
+ * @brief Adds a product to a 64-bit time.
+ * @param t the time, to which a times b is added
+ * @param a the one factor
+ * @param b the other
+ */
 static void ft_add(FTIME FAR *t, DWORD a, DWORD b)
 {
     DWORD al = LOWORD(a), ah = HIWORD(a), bl = LOWORD(b), bh = HIWORD(b);
@@ -262,7 +388,12 @@ static void ft_add(FTIME FAR *t, DWORD a, DWORD b)
     t->hi += hi + (t->lo < lo);
 }
 
-/** @brief The seconds in a time. @return FALSE: too many */
+/**
+ * @brief Divides a 64-bit time by the ten million units of a second.
+ * @param t the time
+ * @param out receives the whole seconds
+ * @return TRUE, or FALSE when they do not fit in 32 bits
+ */
 static BOOL ft_seconds(const FTIME FAR *t, DWORD FAR *out)
 {
     DWORD rem = 0, q = 0;
@@ -283,14 +414,26 @@ static BOOL ft_seconds(const FTIME FAR *t, DWORD FAR *out)
 
 static const WORD month_days[] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365 };
 
-/** @brief The days from 1980 to the first of a month (every fourth year a leap
- *         year until 2099). @param m 0 to 12 */
+/**
+ * @brief Counts the days from 1 January 1980 to the first of a month. Every
+ * fourth year is a leap year, which is right until 2099.
+ * @param y years since 1980
+ * @param m the month, 0 for January to 12 for the next January
+ * @return the days
+ */
 static WORD days_to(WORD y, WORD m)
 {
     return y * 365 + (y + 3) / 4 + month_days[m] + (m > 1 && !(y & 3));
 }
 
-/** @brief COMPOBJ.31. */
+/**
+ * @brief COMPOBJ.31, CoDosDateTimeToFileTime: DOS's date and time as a
+ * FILETIME.
+ * @param date DOS's date
+ * @param time DOS's time
+ * @param ft receives the FILETIME
+ * @return TRUE, or FALSE when there is no such date or time, or ft is NULL
+ */
 BOOL API CODOSDATETIMETOFILETIME(WORD date, WORD time, FTIME FAR *ft)
 {
     WORD y = date >> 9, m = (date >> 5 & 15) - 1, d = (date & 31) - 1;
@@ -303,7 +446,15 @@ BOOL API CODOSDATETIMETOFILETIME(WORD date, WORD time, FTIME FAR *ft)
     return TRUE;
 }
 
-/** @brief COMPOBJ.30. */
+/**
+ * @brief COMPOBJ.30, CoFileTimeToDosDateTime: a FILETIME as DOS's date and
+ * time, rounded down to 2 seconds.
+ * @param ft the FILETIME
+ * @param date receives DOS's date
+ * @param time receives DOS's time
+ * @return TRUE, or FALSE for a time before 1980 or after 2099, or a NULL
+ *         pointer
+ */
 BOOL API COFILETIMETODOSDATETIME(const FTIME FAR *ft, WORD FAR *date, WORD FAR *time)
 {
     FTIME t;
@@ -328,7 +479,12 @@ BOOL API COFILETIMETODOSDATETIME(const FTIME FAR *ft, WORD FAR *date, WORD FAR *
     return TRUE;
 }
 
-/** @brief COMPOBJ.82. */
+/**
+ * @brief COMPOBJ.82, CoFileTimeNow: what DOS's clock says now.
+ * @param ft receives the time
+ * @return S_OK, E_INVALIDARG when ft cannot be written to, or E_FAIL when DOS's
+ *         date is none
+ */
 HRES API COFILETIMENOW(FTIME FAR *ft)
 {
     WORD w[4], sec;
@@ -358,8 +514,11 @@ static BYTE node[6];
 static WORD clock_seq;
 static FTIME last_time;
 
-/** @brief The number for this computer: what differs from one to the next,
- *         stirred; the first byte's low bit says it is no network card's. */
+/**
+ * @brief Makes up the number that stands for this computer in new identifiers:
+ * what differs from one computer to the next, stirred. The lowest bit of its
+ * first byte says that it is no network card's. It is left in node.
+ */
 static void make_node(void)
 {
     DWORD in[6], h = 0x811C9DC5L;
@@ -383,6 +542,11 @@ static void make_node(void)
     node[0] |= 1;
 }
 
+/**
+ * @brief Gets ready for new identifiers: reads this computer's number and the
+ * last sequence number from COMPOBJ.INI, makes them up when they are not there,
+ * and writes the next ones back.
+ */
 static void guid_setup(void)
 {
     char t[16];
@@ -409,7 +573,13 @@ static void guid_setup(void)
     guid_ready = TRUE;
 }
 
-/** @brief COMPOBJ.73. */
+/**
+ * @brief COMPOBJ.73, CoCreateGuid: a new identifier that no other has, from the
+ * time, a sequence number and this computer's number.
+ * @param g receives the identifier
+ * @return S_OK, E_INVALIDARG when g cannot be written to, or E_FAIL before
+ *         CoInitialize
+ */
 HRES API COCREATEGUID(GUID FAR *g)
 {
     FTIME t;
